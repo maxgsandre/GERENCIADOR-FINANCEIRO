@@ -108,10 +108,10 @@ ser preenchido.
 
 ## Fase 2 — Correções críticas
 
-### 2.1 Exclusão de cartão sem confirmação 🔴
+### 2.1 Exclusão de cartão sem confirmação 🔴 — ✅ concluído
 
-- [ ] Corrigir [`DividasManager.tsx:387`](../src/components/DividasManager.tsx#L387) (arquivar cartão).
-- [ ] Corrigir [`DividasManager.tsx:407`](../src/components/DividasManager.tsx#L407) (excluir cartão).
+- [x] Corrigir `handleArquivarCard` (arquivar cartão).
+- [x] Corrigir `handleDeleteCard` (excluir cartão).
 
 O `confirm` do projeto é o [`ConfirmContext`](../src/contexts/ConfirmContext.tsx), que
 devolve uma `Promise`. Sem `await`, o `if` testa o objeto da Promise — sempre verdadeiro —
@@ -121,9 +121,15 @@ clique, enquanto o diálogo aparece e é ignorado.
 As outras 14 chamadas do projeto usam `await` corretamente. A correção é trocar
 `if (!confirm(...))` por `if (!(await confirm(...)))`.
 
-- [ ] Remover o `for` de corpo vazio logo abaixo, em `handleDeleteCard`.
+- [x] Remover o `for` de corpo vazio logo abaixo, em `handleDeleteCard`.
+- [x] Cobrir com teste end-to-end (`e2e/tests/cartoes.spec.ts`): cancelar mantém o
+  cartão, confirmar remove, e o diálogo avisa que a ação é irreversível.
 
-**Como validar:** cancelar o diálogo e confirmar que o cartão continua existindo.
+As duas chamadas passaram a usar a forma de opções do `ConfirmContext`, com título
+e rótulo próprio no botão ("Excluir", "Arquivar") em vez de um "Confirmar" genérico.
+
+**Validação:** com a correção revertida, os três testes falham; com ela aplicada,
+passam. O seed ganhou um cartão sem compras só para exercitar esse fluxo.
 
 ### 2.2 Data exibida um dia antes 🟡
 
