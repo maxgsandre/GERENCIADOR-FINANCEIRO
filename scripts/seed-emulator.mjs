@@ -85,6 +85,9 @@ const gastosFixos = [
   { id: 'gf-internet', descricao: 'Internet', valor: 99.9, categoria: 'Utilidades', diaVencimento: 15, pago: true, valorPago: 99.9, periodo: MES },
 ];
 
+/** Um cartão sem compras: serve para exercitar arquivar e excluir. */
+const cartoes = [{ id: 'cartao-teste', nome: 'Cartão Teste', limite: 3000, diaVencimento: 15 }];
+
 const receitas = [
   { id: 'rc-salario', descricao: 'Salário', valor: 5000, recebido: true, dataVencimento: `${MES}-05`, periodo: MES, diaVencimento: 5, caixaId: 'caixa-corrente' },
 ];
@@ -154,6 +157,7 @@ const semear = async (db, uid) => {
   gravacoes.push(setDoc(doc(db, 'users', uid), { email: EMAIL, nome: 'Usuário de Teste' }));
 
   caixas.forEach((c) => gravacoes.push(setDoc(sob('caixas', c.id), c)));
+  cartoes.forEach((c) => gravacoes.push(setDoc(sob('creditCards', c.id), c)));
   categorias.forEach((c) => gravacoes.push(setDoc(sob('categorias', c.id), c)));
   transacoes.forEach((t) => gravacoes.push(setDoc(sob('transacoes', MES, 'itens', t.id), t)));
   gastosFixos.forEach((g) => gravacoes.push(setDoc(sob('gastosFixos', MES, 'itens', g.id), g)));
@@ -186,6 +190,7 @@ Emulador populado.
 
 Cenário de ${MES}:
   2 caixas (saldo inicial somando R$ 2.150,00)
+  1 cartão de crédito sem compras
   1 receita prevista de R$ 5.000,00
   2 gastos fixos somando R$ 1.299,90
   1 parcela ativa de R$ 500,00 + 5 parcelas inativas (quitação antecipada)
