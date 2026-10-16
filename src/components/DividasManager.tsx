@@ -383,12 +383,16 @@ export default function DividasManager() {
   };
 
   const handleArquivarCard = async (c: CartaoCredito) => {
-    if (
-      !confirm(
-        `Arquivar "${c.nome}"?\n\n• Deixa de aparecer em "Nova compra".\n• Nos meses a partir de ${selectedMonth.split('-').reverse().join('/')} some da lista se não houver fatura/parcela naquele mês.\n• Meses anteriores continuam mostrando o cartão e o histórico.`
-      )
-    )
-      return;
+    const mesFormatado = selectedMonth.split('-').reverse().join('/');
+    const confirmado = await confirm({
+      title: `Arquivar "${c.nome}"?`,
+      message:
+        'O cartão deixa de aparecer em "Nova compra". A partir de ' +
+        `${mesFormatado} ele some da lista nos meses sem fatura ou parcela. ` +
+        'Meses anteriores continuam mostrando o cartão e o histórico.',
+      confirmText: 'Arquivar',
+    });
+    if (!confirmado) return;
     try {
       const atualizado: CartaoCredito = {
         ...c,
@@ -403,28 +407,25 @@ export default function DividasManager() {
   };
 
   const handleDeleteCard = async (cardId: string) => {
-    if (
-      !confirm(
-        'Excluir DEFINITIVAMENTE este cartão e todas as compras? O histórico de faturas será apagado. Para só ocultar cartões novos mantendo o passado, use Arquivar.'
-      )
-    )
-      return;
+    const confirmado = await confirm({
+      title: 'Excluir o cartão e todas as compras?',
+      message:
+        'O histórico de faturas será apagado e esta ação não pode ser desfeita. ' +
+        'Para apenas ocultar o cartão nas compras novas, mantendo o passado, use Arquivar.',
+      confirmText: 'Excluir',
+    });
+    if (!confirmado) return;
+
     try {
-      // Estornar transações de todas as compras deste cartão
+      // As transações das compras são estornadas pelo efeito que observa
+      // comprasCartao, por isso basta remover as compras e o cartão.
       const compras = (comprasCartao as CompraCartao[]).filter(p => p.cardId === cardId);
-      for (const c of compras) {
-        // As transações serão revertidas automaticamente pelo useEffect
-      }
-
-
-      // remover compras deste cartão
       for (const c of compras) {
         await (context as any).deleteCompraCartao(c.id);
       }
 
-      // remover cartão
       await (context as any).deleteCartao(cardId);
-    } catch (e) {
+    } catch (_e) {
       toast.error('Não foi possível excluir o cartão.');
     }
   };
