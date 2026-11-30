@@ -13,7 +13,7 @@ import { Progress } from './ui/progress';
 import { Trash2, Plus, Edit, Wallet, PiggyBank, CreditCard, TrendingUp, Target, Percent, DollarSign, CheckCircle, Circle, Calendar, Copy, Loader2 } from 'lucide-react';
 import { formatarDataBR } from '../utils/datas';
 import { corPorSinal } from '../utils/formato';
-import { FinanceiroContext, Caixa, Cofrinho, ReceitaPrevista } from '../App';
+import { FinanceiroContext, Caixa, Cofrinho, ReceitaPrevista, useFinanceiro } from '../App';
 import { useAuth } from '../contexts/AuthContext';
 import { auth } from '../lib/firebase';
 
@@ -33,8 +33,7 @@ const tiposLabel = {
 
 export default function CaixasManager() {
   const confirm = useConfirm();
-  const context = useContext(FinanceiroContext);
-  if (!context) return null;
+  const context = useFinanceiro();
 
   const { currentUser } = useAuth();
 
