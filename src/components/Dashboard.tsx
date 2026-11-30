@@ -2,10 +2,11 @@ import React, { useContext, useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
 import { Input } from './ui/input';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, PieChart, Pie, Cell, ResponsiveContainer, LabelList } from 'recharts';
-import { FinanceiroContext } from '../App';
+import { FinanceiroContext, useFinanceiro } from '../App';
 import { TrendingUp, TrendingDown, Wallet, CreditCard, PiggyBank, Percent, ArrowUpCircle, Target, LayoutDashboard } from 'lucide-react';
 import { getMonthlyDue, mapPurchasesAsDividas, getDividasDoMes } from '../utils/monthlyCalculations';
 import { corPorSinal } from '../utils/formato';
+import { periodoDe } from '../utils/datas';
 import {
   initialForMonth as initialForMonthShared,
   monthlyTotalFor as monthlyTotalForShared,
@@ -16,8 +17,7 @@ import {
 
 
 export default function Dashboard() {
-  const context = useContext(FinanceiroContext);
-  if (!context) return null;
+  const context = useFinanceiro();
 
   const {
     caixas,
@@ -129,17 +129,11 @@ export default function Dashboard() {
     if (gasto.periodo) {
       return gasto.periodo === selectedMonth;
     }
-    // Compatibilidade: gastos antigos sem período - usar dataVencimento
-    if (gasto.dataVencimento) {
-      try {
-        const dataVenc = new Date(gasto.dataVencimento + 'T00:00:00');
-        if (!isNaN(dataVenc.getTime())) {
-          const periodoGasto = `${dataVenc.getFullYear()}-${String(dataVenc.getMonth() + 1).padStart(2, '0')}`;
-          return periodoGasto === selectedMonth;
-        }
-      } catch {}
-    }
-    return false;
+    // Compatibilidade: gastos antigos não têm periodo, só dataVencimento. O
+    // campo não existe no tipo justamente por ser resquício de uma estrutura
+    // anterior, por isso o acesso é explícito.
+    const dataVencimento = (gasto as { dataVencimento?: string }).dataVencimento;
+    return dataVencimento ? periodoDe(dataVencimento) === selectedMonth : false;
   });
 
   // Calcular total de gastos fixos do mês selecionado
