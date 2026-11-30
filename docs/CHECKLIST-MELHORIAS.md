@@ -216,18 +216,19 @@ nenhum cofrinho o possui. O bloco nunca renderiza. Só compila porque o `tsconfi
 
 ## Fase 5 — Atrito operacional
 
-### 5.1 O mês não acompanha a navegação 🟡
+### 5.1 O mês não acompanha a navegação 🟡 — ✅ concluído
 
-- [ ] Mover `selectedMonth` para o `FinanceiroContext` em `App.tsx`.
-- [ ] Remover o estado local de Dashboard, Caixas, Dívidas e Gastos Fixos.
-- [ ] Usar o mesmo valor como padrão no diálogo de exportação.
+- [x] Mover `selectedMonth` para o `FinanceiroContext` em `App.tsx`.
+- [x] Remover o estado local de Dashboard, Caixas, Dívidas e Gastos Fixos.
+- [x] Usar o mesmo valor como padrão no diálogo de exportação.
 
 As quatro telas mantêm cópias independentes, todas iniciadas no mês atual. Escolher
 setembro no Dashboard e navegar para Dívidas volta para o mês corrente.
 
-Confirmado pelos testes end-to-end: o primeiro teste de navegação falhou exatamente
-por isso, e precisou selecionar o mês de novo depois de trocar de aba. Quando o item
-for corrigido, essa chamada extra em `e2e/tests/dashboard.spec.ts` pode sair.
+A gambiarra que o teste end-to-end precisava — reselecionar o mês depois de trocar
+de aba — saiu, e virou asserção: dois testes agora provam que o mês acompanha a
+navegação nos dois sentidos. O diálogo de exportação também passou a abrir no mês
+que está na tela, em vez de sempre no mês corrente.
 
 ---
 
