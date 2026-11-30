@@ -53,13 +53,16 @@ test.describe('quitacao antecipada', () => {
 });
 
 test.describe('navegacao', () => {
-  test('a aba de Dividas mostra a parcela ativa do mes', async ({ page }) => {
+  test('o mes escolhido acompanha a troca de tela', async ({ page }) => {
+    // O beforeEach escolheu MES no Dashboard. Antes, cada tela guardava o
+    // próprio mês e a aba de Dívidas abria sempre no mês corrente.
     await page.getByRole('button', { name: 'Dívidas' }).click();
 
-    // Cada tela guarda o proprio mes selecionado e todas nascem no mes corrente,
-    // entao escolher setembro no Dashboard nao se propaga para ca. Ver a secao
-    // 5.1 de docs/CHECKLIST-MELHORIAS.md.
-    await selecionarMes(page, MES);
+    await expect(page.locator('input[type="month"]').first()).toHaveValue(MES);
+  });
+
+  test('a aba de Dividas mostra a parcela ativa do mes', async ({ page }) => {
+    await page.getByRole('button', { name: 'Dívidas' }).click();
 
     // A dívida é renderizada duas vezes: um cartão para telas estreitas, oculto
     // no desktop, e a linha da tabela. Buscar pela linha evita casar com o
@@ -72,6 +75,16 @@ test.describe('navegacao', () => {
     await selecionarMes(page, MES_APOS_QUITACAO);
 
     await expect(linhaDaDivida(page, 'Financiamento Carro')).toHaveCount(0);
+  });
+
+  test('voltar ao Dashboard mantem o mes escolhido em Dividas', async ({ page }) => {
+    await page.getByRole('button', { name: 'Dívidas' }).click();
+    await selecionarMes(page, MES_APOS_QUITACAO);
+
+    await page.getByRole('button', { name: 'Dashboard' }).click();
+
+    await expect(page.locator('input[type="month"]').first()).toHaveValue(MES_APOS_QUITACAO);
+    await esperarValorDoCard(page, 'Dívidas Parceladas do Mês', 0);
   });
 
   test('os cards principais do Dashboard estao todos presentes', async ({ page }) => {
