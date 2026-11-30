@@ -30,6 +30,10 @@ jobs:
 
       - run: npm run lint
 
+      # O vite build usa esbuild, que remove os tipos sem valida-los: sem este
+      # passo um erro de tipo passaria direto pelo pipeline.
+      - run: npm run typecheck
+
       # A suite fixa TZ=America/Sao_Paulo no vitest.config.ts, entao as regras
       # de vencimento sao avaliadas no mesmo fuso aqui e na maquina local.
       - run: npm test
