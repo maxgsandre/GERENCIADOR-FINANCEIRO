@@ -10,7 +10,7 @@ import { Badge } from './ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table';
 import { Progress } from './ui/progress';
 import { Trash2, Plus, Edit, Calendar, CheckCircle, Circle, CreditCard, DollarSign, Wallet, Loader2, Archive } from 'lucide-react';
-import { FinanceiroContext, Divida, GastoFixo, CartaoCredito, CompraCartao } from '../App';
+import { FinanceiroContext, Divida, GastoFixo, CartaoCredito, CompraCartao, useFinanceiro } from '../App';
 import { calculateMonthlyTotals } from '../utils/monthlyCalculations';
 import { formatarDataBR } from '../utils/datas';
 import { deduplicarParcelas, parcelasParaInativar } from '../utils/quitacao';
@@ -25,8 +25,7 @@ function getQuitYM(d: Divida): { y: number; m: number } | null {
 
 export default function DividasManager() {
   const confirm = useConfirm();
-  const context = useContext(FinanceiroContext);
-  if (!context) return null;
+  const context = useFinanceiro();
 
   const { dividas, setDividas, saveDivida, deleteDivida, caixas, saveCaixa, transacoes, saveTransacao, deleteTransacao, cartoes = [], setCartoes, comprasCartao = [], setComprasCartao, saveCartao, saveCompraCartao, categorias = [], currentUser } = context as any;
 
