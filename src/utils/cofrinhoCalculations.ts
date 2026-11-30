@@ -1,11 +1,5 @@
 import { Caixa, Cofrinho, Transacao } from '../App';
-
-const ymToIndex = (y: number, m: number) => y * 12 + (m - 1);
-const parseYM = (ym: string) => {
-  const [y, m] = ym.split('-').map(Number);
-  return { y, m };
-};
-const nextYM = (y: number, m: number) => ({ y: m === 12 ? y + 1 : y, m: m === 12 ? 1 : m + 1 });
+import { parseYYYYMM as parseYM, proximoYM as nextYM, ymToIndex } from './datas';
 
 /**
  * Soma das movimentações de um caixa dentro de um mês (entradas - saídas).
