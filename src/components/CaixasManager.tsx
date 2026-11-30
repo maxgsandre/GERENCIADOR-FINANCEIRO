@@ -11,6 +11,7 @@ import { Badge } from './ui/badge';
 import { Separator } from './ui/separator';
 import { Progress } from './ui/progress';
 import { Trash2, Plus, Edit, Wallet, PiggyBank, CreditCard, TrendingUp, Target, Percent, DollarSign, CheckCircle, Circle, Calendar, Copy, Loader2 } from 'lucide-react';
+import { formatarDataBR } from '../utils/datas';
 import { FinanceiroContext, Caixa, Cofrinho, ReceitaPrevista } from '../App';
 import { useAuth } from '../contexts/AuthContext';
 import { auth } from '../lib/firebase';
@@ -1174,7 +1175,7 @@ export default function CaixasManager() {
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1 text-sm text-muted-foreground">
                     <Calendar className="h-4 w-4" />
-                    <span>Vencimento: {new Date(receita.dataVencimentoAjustada).toLocaleDateString('pt-BR')}</span>
+                    <span>Vencimento: {formatarDataBR(receita.dataVencimentoAjustada)}</span>
                   </div>
                   <div className="flex gap-2">
                     <Button
