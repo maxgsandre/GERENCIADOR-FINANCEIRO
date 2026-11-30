@@ -498,7 +498,7 @@ export default function DividasManager() {
           parcelas: compraOriginal.parcelas.toString(),
           valorParcela: compraOriginal.valorParcela.toString(),
           dataVencimento: `${compraOriginal.startMonth}-${String(compraOriginal.startDay || 5).padStart(2, '0')}`,
-          tipo: compraOriginal.parcelas > 1 ? 'parcelada' : 'total',
+          tipo: (compraOriginal.parcelas > 1 ? 'parcelada' : 'total') as 'parcelada' | 'total',
           categoria: 'Cartão de Crédito',
           emAndamento: (compraOriginal.parcelasPagas || 0) > 0,
           parcelaAtual: (compraOriginal.parcelasPagas || 0) > 0 ? ((compraOriginal.parcelasPagas || 0) + 1).toString() : '',
