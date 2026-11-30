@@ -165,7 +165,7 @@ export default function UserMenu() {
                 await changePassword(currentPassword, newPassword);
                 setIsChangeOpen(false);
                 toast.success('Senha alterada com sucesso.');
-              } catch (e: any) {
+              } catch (_e: any) {
                 toast.error('Não foi possível alterar a senha.');
               } finally {
                 setLoading(false);
@@ -196,7 +196,7 @@ export default function UserMenu() {
                 await updateName(name.trim());
                 setIsEditOpen(false);
                 toast.success('Perfil atualizado.');
-              } catch (e) {
+              } catch (_e) {
                 toast.error('Não foi possível atualizar o perfil.');
               } finally {
                 setLoading(false);
