@@ -6,11 +6,10 @@ import { Label } from './ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from './ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table';
 import { Plus, CreditCard } from 'lucide-react';
-import { FinanceiroContext, CartaoCredito, CompraCartao, GastoFixo } from '../App';
+import { FinanceiroContext, CartaoCredito, CompraCartao, GastoFixo, useFinanceiro } from '../App';
 
 export default function CreditCardsManager() {
-  const context = useContext(FinanceiroContext);
-  if (!context) return null;
+  const context = useFinanceiro();
 
   const { cartoes, setCartoes, comprasCartao, setComprasCartao, saveCartao, saveCompraCartao } = context as any;
 
