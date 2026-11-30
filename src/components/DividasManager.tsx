@@ -10,9 +10,10 @@ import { Badge } from './ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table';
 import { Progress } from './ui/progress';
 import { Trash2, Plus, Edit, Calendar, CheckCircle, Circle, CreditCard, DollarSign, Wallet, Loader2, Archive } from 'lucide-react';
-import { Divida, CartaoCredito, CompraCartao, useFinanceiro } from '../App';
+import { Caixa, Divida, CartaoCredito, CompraCartao, useFinanceiro } from '../App';
 import { calculateMonthlyTotals } from '../utils/monthlyCalculations';
 import { formatarDataBR } from '../utils/datas';
+import { caixaSaldoNoMes } from '../utils/cofrinhoCalculations';
 import { deduplicarParcelas, parcelasParaInativar } from '../utils/quitacao';
 import { subscribeToCreditCardInvoiceItems, markCreditCardInvoiceItemsRefunded, CreditCardInvoiceItem } from '../services/firebaseService';
 import { toast } from 'sonner';
@@ -1178,6 +1179,14 @@ export default function DividasManager() {
     }
   };
 
+  // Saldo do caixa escolhido no diálogo de pagamento. É o mesmo número exibido
+  // e o mesmo usado na validação: antes a tela mostrava o saldo calculado do
+  // mês e a trava comparava com o campo bruto caixa.saldo, que é outra conta.
+  const caixaDoPagamento = (caixas || []).find((c: Caixa) => c.id === caixaPagamento);
+  const saldoDoCaixaDePagamento = caixaDoPagamento
+    ? caixaSaldoNoMes(caixaDoPagamento, selectedMonth, transacoes || [])
+    : 0;
+
   const processarPagamento = async (valorPagamento: number) => {
     // Evitar duplo clique
     if (isSavingRef.current) return;
@@ -1190,8 +1199,10 @@ export default function DividasManager() {
         return; 
       }
       // Bloqueio de saldo negativo
-      const c = (caixas || []).find((x: any) => x.id === caixaPagamento);
-      if (c && c.saldo < valorPagamento) { toast.error('Saldo insuficiente no caixa selecionado.'); return; }
+      if (caixaDoPagamento && saldoDoCaixaDePagamento < valorPagamento) {
+        toast.error('Saldo insuficiente no caixa selecionado.');
+        return;
+      }
 
     if (dividaSelecionada) {
       // Verificar se é pagamento de cartão (dívida temporária)
@@ -2145,39 +2156,7 @@ export default function DividasManager() {
               <div className="text-sm mb-1">Caixa selecionado</div>
               <div className="flex items-center justify-between text-sm">
                 <span className="font-medium">{(caixas.find((c: any) => c.id === caixaPagamento)?.nome) || '—'}</span>
-                <span className="text-muted-foreground">Saldo: R$ {(() => {
-                  const caixa = caixas.find((c: any) => c.id === caixaPagamento);
-                  if (!caixa) return '0,00';
-                  // Mesma lógica da página Caixas: initialByMonth propagado + (entradas - saídas) do mês
-                  const ymToIndex = (y: number, m: number) => y * 12 + (m - 1);
-                  const parseYM = (ym: string) => { const [yy, mm] = ym.split('-').map(Number); return { y: yy, m: mm }; };
-                  const nextYM = (y: number, m: number) => { const nm = m === 12 ? 1 : m + 1; const ny = m === 12 ? y + 1 : y; return { y: ny, m: nm }; };
-                  const monthlyTotalFor = (caixaId: string, y: number, m: number) => {
-                    return (transacoes || [])
-                      .filter((t: any) => t.caixaId === caixaId)
-                      .filter((t: any) => { const d = new Date(t.data + 'T00:00:00'); return d.getFullYear() === y && d.getMonth() === (m - 1); })
-                      .reduce((s: number, t: any) => s + (t.tipo === 'entrada' ? t.valor : -t.valor), 0);
-                  };
-                  const computeInitialForMonth = (cx: any, ym: string) => {
-                    const init = cx.initialByMonth as Record<string, number> | undefined;
-                    if (init && Object.prototype.hasOwnProperty.call(init, ym)) return (init as any)[ym] ?? 0;
-                    if (!init) return 0;
-                    const { y: ty, m: tm } = parseYM(ym);
-                    let bestKey: string | null = null;
-                    Object.keys(init).forEach(k => { const { y, m } = parseYM(k); if (ymToIndex(y, m) <= ymToIndex(ty, tm)) { if (bestKey === null) bestKey = k; else { const { y: by, m: bm } = parseYM(bestKey); if (ymToIndex(y, m) > ymToIndex(by, bm)) bestKey = k; } } });
-                    if (!bestKey) return 0;
-                    const { y: sy, m: sm } = parseYM(bestKey);
-                    let current = (init as any)[bestKey] ?? 0;
-                    let cy = sy, cm = sm;
-                    while (!(cy === ty && cm === tm)) { current = current + monthlyTotalFor(cx.id, cy, cm); const n = nextYM(cy, cm); cy = n.y; cm = n.m; }
-                    return current;
-                  };
-                  const [yy, mm] = selectedMonth.split('-').map(Number);
-                  const initial = computeInitialForMonth(caixa, selectedMonth);
-                  const totalMes = monthlyTotalFor(caixa.id, yy, mm);
-                  const saldoFinalMes = initial + totalMes;
-                  return saldoFinalMes.toLocaleString('pt-BR', { minimumFractionDigits: 2 });
-                })()}</span>
+                <span className="text-muted-foreground">Saldo: R$ {saldoDoCaixaDePagamento.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
               </div>
             </div>
             <div className="space-y-2">
