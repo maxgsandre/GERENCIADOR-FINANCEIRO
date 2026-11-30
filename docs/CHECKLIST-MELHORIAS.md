@@ -9,6 +9,19 @@ sido pego por um teste de dez linhas.
 
 **Legenda de prioridade:** 🔴 crítico · 🟡 relevante · 🔵 dívida técnica
 
+## Estado
+
+| | |
+| --- | --- |
+| Testes de unidade | 93 |
+| Testes end-to-end | 28 |
+| Erros de TypeScript | 0 (eram 84) |
+| Avisos de ESLint | 42 (eram 258) |
+| Modo `strict` | ativo |
+
+Fases 1 a 5 concluídas. Na fase 6 restam dois itens parciais (6.2 e 6.4) e um
+adiado por decisão (6.5), todos documentados com o motivo.
+
 ---
 
 ## Fase 1 — Rede de segurança (testes e CI)
@@ -76,11 +89,11 @@ Um dos testes falha se qualquer requisição sair para os domínios de produçã
 - [x] Confirmar que as parcelas inativadas por quitação antecipada não entram nos
   totais dos meses seguintes, nem no Dashboard nem na aba de Dívidas.
 - [x] Exportar o `.xlsx` e validar o nome do arquivo, o formato e o tamanho.
-- [ ] Lançar uma dívida parcelada **pela interface** e conferir o valor no Dashboard.
-  Hoje a dívida vem pronta do seed; exercitar o formulário de criação é um fluxo
-  bem maior e ficou de fora desta etapa.
-- [ ] Quitar antecipadamente **pela interface**, em vez de partir de um cenário já
-  quitado. Cobriria o caminho que gerou o bug, não só o estado final.
+- [x] Lançar uma dívida parcelada **pela interface** e conferir o valor no Dashboard
+  (`e2e/tests/divida-pela-interface.spec.ts`).
+- [x] Quitar antecipadamente **pela interface** (`e2e/tests/quitacao-pela-interface.spec.ts`).
+  Esse teste revelou que o diálogo de pagamento validava um saldo diferente do que
+  exibia — corrigido.
 - [x] Encadear no CI com `needs: verificacao` e publicar o relatório em caso de falha.
 
 ### 1.5 Regras do Firestore versionadas 🔴 — ✅ concluído
@@ -93,16 +106,17 @@ Um dos testes falha se qualquer requisição sair para os domínios de produçã
   versão de 07/10/2025: o arquivo reproduz exatamente as regras em produção. A
   estrutura foi alinhada à do console para que a comparação futura seja uma leitura
   direta, e o isolamento foi revalidado no emulador depois da mudança.
-- [ ] Preencher `firestore.indexes.json` com os índices que o projeto realmente usa
-  (hoje está vazio; o emulador não exige índice composto, o Firestore real exige).
+- [x] ~~Preencher `firestore.indexes.json` com os índices que o projeto realmente usa.~~
+  Verificado: não é necessário. As 16 consultas do projeto são leituras simples de
+  coleção, sem `where`, `orderBy` ou `limit`. O Firestore só exige índice composto
+  para consultas compostas, e cria sozinho os de campo único. O arquivo vazio está
+  correto e pode ir para deploy.
 
 Até aqui as regras de um aplicativo financeiro existiam apenas no console, sem
 histórico, sem revisão e sem forma de restaurar se fossem alteradas por engano. Agora
 o repositório é a cópia fiel, e o emulador roda com as mesmas regras de produção.
 
-Resta apenas o `firestore.indexes.json` vazio: publicá-lo como está pode derrubar
-consultas que hoje funcionam, então ele não deve entrar em `firebase deploy` antes de
-ser preenchido.
+O `firestore.indexes.json` fica vazio de propósito — ver o item acima.
 
 ---
 
@@ -267,15 +281,26 @@ Hoje as duas coincidem porque as 490 esporádicas do banco têm `valorParcela` i
 `valorTotal`. Basta um lançamento sem `valorParcela` para a aba de Dívidas divergir do
 Dashboard de novo.
 
-### 6.2 Código morto 🔵
+### 6.2 Código morto 🔵 — ⚠️ parcial
 
-- [ ] Remover `migrateDividaToSubcollection` (~90 linhas em `firebaseService.ts`), chamada
-  apenas de dentro de um bloco comentado. Contém um bug de `setMonth` que, numa dívida com
-  vencimento no dia 31, pularia fevereiro e jogaria duas parcelas em março.
-- [ ] Remover o bloco comentado de 24 linhas que a invoca.
-- [ ] Zerar os 258 avisos do ESLint (0 erros) — imports e variáveis sem uso, em maioria.
+- [x] Remover `migrateDividaToSubcollection` e o bloco comentado que a invocava (79 linhas).
+- [x] Reduzir os avisos do ESLint de **258 para 42**: imports sem uso, parâmetros de
+  `catch` ignorados, desestruturações mortas e um `useTheme` sem leitura.
+- [ ] Os 42 avisos restantes, que precisam de análise caso a caso.
 
-### 6.3 Checagem de tipos quebrada há tempo 🟡
+**Por que parou em 42.** Tentei remover as ~15 funções locais sem uso com um script
+que acha o fim do bloco contando chaves. Ele apagou 656 linhas e levou junto uma
+função **em uso** (`monthlyTotalFor` em `CaixasManager`). O typecheck pegou, e eu
+reverti tudo. Deletar código por script num arquivo de 3.000 linhas não é confiável;
+isso precisa ser feito função a função, conferindo cada uma.
+
+O que sobra: ~15 funções locais órfãs (a maioria em `DividasManager`, como
+`handleEstorno`, `confirmarPagamento` e um `getMonthlyPaid` que duplica o
+compartilhado), 10 avisos de `react-refresh` em `components/ui`, 5 de
+`exhaustive-deps` — estes últimos mudam comportamento se mexidos — e um
+`no-unused-expressions`.
+
+### 6.3 Checagem de tipos quebrada há tempo 🟡 — ✅ concluído
 
 O `tsc` nunca chegou a checar este projeto. O `tsconfig.json` usava `baseUrl`, descontinuado
 no TypeScript 7, e esse erro de **configuração** fazia o compilador abortar antes de
@@ -290,32 +315,51 @@ Ao silenciar a descontinuação com `ignoreDeprecations`, aparecem **84 erros re
 | TS5097 | 1 | `main.tsx` importa com a extensão `.tsx` explícita |
 | TS2322 | 1 | `ThemeProvider` em `App.tsx:713` não aceita `children` no tipo |
 
-- [ ] Resolver os 73 imports versionados: espelhar os aliases do Vite em `paths`, ou
+- [x] Resolver os 73 imports versionados: espelhar os aliases do Vite em `paths`, ou
   reescrever os imports sem a versão. É a correção de maior volume e menor risco.
-- [ ] Corrigir os 9 erros de `monthlyCalculations.ts` — são um buraco de tipagem real
+- [x] Corrigir os 9 erros de `monthlyCalculations.ts` — são um buraco de tipagem real
   no módulo mais crítico do sistema.
-- [ ] Corrigir `main.tsx` e o `ThemeProvider`.
-- [ ] Adicionar o script `typecheck` (`tsc --noEmit`) e incluí-lo no CI.
-- [ ] Remover `baseUrl` do `tsconfig.json`, aposentando o `ignoreDeprecations`.
+- [x] Corrigir `main.tsx` e o `ThemeProvider`.
+- [x] Adicionar o script `typecheck` (`tsc --noEmit`) e incluí-lo no CI.
+- [x] Remover `baseUrl` do `tsconfig.json`, aposentando o `ignoreDeprecations`.
 
-**Enquanto isso não for feito, o CI não checa tipos.** O `vite build` usa esbuild, que
-apenas remove as anotações sem validá-las — um erro de tipo passa direto pelo pipeline.
+**Resultado: de 84 erros para zero.** A causa raiz dos 73 primeiros eram os imports
+versionados; removê-los também aposentou os 38 aliases do `vite.config.ts`, que
+quebrariam em silêncio ao atualizar qualquer pacote. O projeto também não tinha
+`@types/react` instalado — era o que causava o erro do `ThemeProvider`.
 
-### 6.4 TypeScript permissivo 🔵
+O `npm run typecheck` agora roda no CI, antes dos testes.
 
-- [ ] Ativar `"strict": true` no `tsconfig.json` e tratar os erros por arquivo.
-- [ ] Reduzir os 368 usos de `any`, concentrados em `DividasManager` (89),
-  `firebaseService` (78) e `GastosFixosManager` (58).
+### 6.4 TypeScript permissivo 🔵 — ⚠️ parcial
 
-Foi o modo permissivo que deixou passar o `cofrinho.objetivo` do item 4.3.
+- [x] Ativar `"strict": true` no `tsconfig.json`. **Zero erros.**
+- [ ] Reduzir os usos de `any` (368 → 358).
 
-### 6.5 Componentes grandes demais 🔵
+Ativar o strict acusou 49 erros, e 48 tinham a mesma raiz: os componentes liam o
+contexto com `= context as any`, então todo callback sobre dívidas, gastos e
+transações recebia parâmetro implícito. Removido o cast, sobraram 4 erros reais —
+campos que o código já usava sem declarar (`referenceCardId`, `referencePeriod`,
+`atualizarSomenteEsteMes`).
+
+Os 358 `any` restantes são explícitos e estão concentrados em três arquivos grandes.
+Reduzi-los é um trabalho longo, mas o risco está contido: com o strict ligado e o
+typecheck no CI, código novo não entra mais sem tipo.
+
+### 6.5 Componentes grandes demais 🔵 — adiado conscientemente
 
 - [ ] Avaliar a quebra de `DividasManager.tsx` (3.214 linhas), `firebaseService.ts` (2.136)
   e `GastosFixosManager.tsx` (2.010).
 
-Não é urgente e não deve ser feito sem os testes da Fase 1 no lugar. Fica registrado
-porque o tamanho é o que torna caro revisar qualquer mudança nesses arquivos.
+**Decisão: adiar.** A rede de segurança já existe, mas ela cobre a lógica de cálculo
+(`src/utils/`) e os fluxos pela interface — não o interior desses componentes. Quebrar
+um arquivo de 3.000 linhas sem testes de unidade sobre ele é mover código no escuro,
+e a tentativa de remoção automática de código morto na seção 6.2 mostrou como isso
+sai errado.
+
+Se for encarado, o caminho de menor risco é extrair primeiro a lógica pura que ainda
+vive dentro desses componentes para `src/utils/`, cobrindo cada pedaço com teste na
+saída — como já foi feito com `quitacao.ts`, `datas.ts` e `cofrinhoCalculations.ts`.
+A divisão dos componentes em si vem depois, e aí já com rede.
 
 ---
 
