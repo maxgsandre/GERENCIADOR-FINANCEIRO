@@ -44,6 +44,9 @@ export interface Transacao {
   transferenciaId?: string;
   caixaTransferenciaId?: string;
   transferenciaDirecao?: 'origem' | 'destino';
+  /** Cartão cuja fatura esta transação paga, e a competência da fatura. */
+  referenceCardId?: string;
+  referencePeriod?: string;
 }
 
 export interface GastoFixo {
@@ -88,6 +91,12 @@ export interface Divida {
   debtId?: string; // Chave de agrupamento para identificar todas as parcelas da mesma dívida (NOVO)
   quitadaEm?: string; // YYYY-MM se a dívida foi quitada antecipadamente
   inativa?: boolean; // Flag para soft delete de parcelas futuras após quitação
+  /**
+   * Instrução de gravação, não um dado da dívida: pede ao serviço para
+   * atualizar apenas o documento desta competência, sem propagar para as
+   * outras parcelas.
+   */
+  atualizarSomenteEsteMes?: boolean;
 }
 
 export interface Cofrinho {
