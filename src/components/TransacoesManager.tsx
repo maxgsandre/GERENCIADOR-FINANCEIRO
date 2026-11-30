@@ -610,7 +610,7 @@ export default function TransacoesManager() {
       tipo: transacao.tipo,
       valor: transacao.valor.toString(),
       descricao: transacao.descricao,
-      categoria: transacao.categoria,
+      categoria: transacao.categoria || '',
       data: transacao.data,
       hora: transacao.hora,
       incluirNoDashboard: !transacao.ignorarDashboard,
