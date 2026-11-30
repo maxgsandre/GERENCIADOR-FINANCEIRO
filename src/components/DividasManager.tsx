@@ -13,6 +13,7 @@ import { Trash2, Plus, Edit, Calendar, CheckCircle, Circle, CreditCard, DollarSi
 import { FinanceiroContext, Divida, GastoFixo, CartaoCredito, CompraCartao } from '../App';
 import { calculateMonthlyTotals } from '../utils/monthlyCalculations';
 import { formatarDataBR } from '../utils/datas';
+import { deduplicarParcelas, parcelasParaInativar } from '../utils/quitacao';
 import { subscribeToCreditCardInvoiceItems, markCreditCardInvoiceItemsPaid, markCreditCardInvoiceItemsRefunded, CreditCardInvoiceItem } from '../services/firebaseService';
 import { toast } from 'sonner';
 
@@ -116,30 +117,12 @@ export default function DividasManager() {
   const [purchaseDataUltimoPagamento, setPurchaseDataUltimoPagamento] = useState('');
   const [expandedCardId, setExpandedCardId] = useState<string | null>(null);
 
-  // Auto-heal: Inativar parcelas futuras de dívidas já quitadas
+  // Auto-heal: inativa parcelas que ficaram ativas depois de uma quitação
+  // antecipada. A regra de quais parcelas entram vive em utils/quitacao.
   useEffect(() => {
     if (!dividas || dividas.length === 0) return;
-    const dividasQuitadas = dividas.filter(d => d.quitadaEm);
-    dividasQuitadas.forEach(quitada => {
-      if (quitada.tipo === 'parcelada' && quitada.parcelas > 1 && quitada.parcelaIndex) {
-        const debtIdBase = quitada.debtId || (quitada.id.includes('-') ? quitada.id.substring(0, quitada.id.lastIndexOf('-')) : quitada.id);
-        const currentIndex = quitada.parcelaIndex;
-        
-        const futurasAtivas = dividas.filter(d => {
-          const idBase = d.debtId || (d.id.includes('-') ? d.id.substring(0, d.id.lastIndexOf('-')) : d.id);
-          return idBase === debtIdBase && d.parcelaIndex && d.parcelaIndex > currentIndex && !d.inativa;
-        });
-        
-        if (futurasAtivas.length > 0) {
-          futurasAtivas.forEach(futura => {
-            saveDivida({
-              ...futura,
-              inativa: true,
-              atualizarSomenteEsteMes: true
-            } as any).catch(() => {});
-          });
-        }
-      }
+    parcelasParaInativar(dividas).forEach(parcela => {
+      saveDivida({ ...parcela, inativa: true, atualizarSomenteEsteMes: true } as any).catch(() => {});
     });
   }, [dividas, saveDivida]);
   
@@ -1751,49 +1734,10 @@ export default function DividasManager() {
     return y0 === selY && m0 === selM;
   });
 
-  // Deduplicação: agrupa por debtId ou características semânticas, mantém maior parcelaIndex
-  const getGroupKey = (d: Divida): string => {
-    if (d.debtId) {
-      return `debtId:${d.debtId}-${d.periodo || 'sem-periodo'}`;
-    }
-    
-    const descNormalizada = d.descricao.trim().toLowerCase();
-    const valorTotalNormalizado = Math.round(d.valorTotal * 100);
-    const parcelas = d.parcelas || 1;
-    if (d.tipo === 'parcelada' && d.parcelaIndex !== undefined) {
-      return `sem:${descNormalizada}-${valorTotalNormalizado}-${parcelas}-${d.periodo || 'sem-periodo'}`;
-    }
-    return `sem:${descNormalizada}-${valorTotalNormalizado}-${d.periodo || 'sem-periodo'}`;
-  };
-  
-  const dividasPorGrupo = new Map<string, Divida[]>();
-  dividasFiltradas.forEach((d) => {
-    const chave = getGroupKey(d);
-    if (!dividasPorGrupo.has(chave)) {
-      dividasPorGrupo.set(chave, []);
-    }
-    dividasPorGrupo.get(chave)!.push(d);
-  });
-  
-  const dividasUnicas = new Map<string, Divida>();
-  dividasPorGrupo.forEach((grupo, chaveGrupo) => {
-    if (grupo.length === 1) {
-      dividasUnicas.set(chaveGrupo, grupo[0]);
-      return;
-    }
-    grupo.sort((a, b) => {
-      if (a.parcelaIndex !== undefined && b.parcelaIndex !== undefined) {
-        const diff = b.parcelaIndex - a.parcelaIndex;
-        if (diff !== 0) return diff;
-      }
-      const dataA = new Date(a.dataVencimento + 'T00:00:00').getTime();
-      const dataB = new Date(b.dataVencimento + 'T00:00:00').getTime();
-      return dataB - dataA;
-    });
-    dividasUnicas.set(chaveGrupo, grupo[0]);
-  });
-  
-  const dividasFiltradasUnicas = Array.from(dividasUnicas.values());
+  // Deduplicação: colapsa documentos repetidos da mesma parcela. A regra vive
+  // em utils/quitacao e agrupa apenas por debtId — agrupar por descrição e
+  // valor escondia gastos legítimos de mesmo nome no mesmo mês.
+  const dividasFiltradasUnicas = deduplicarParcelas(dividasFiltradas);
 
   const allDividasForView: DividaView[] = dividasFiltradasUnicas.map((d) => {
     const original = new Date(d.dataVencimento + 'T00:00:00');
