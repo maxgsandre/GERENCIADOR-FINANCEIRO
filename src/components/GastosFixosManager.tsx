@@ -12,7 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { Switch } from './ui/switch';
 import { Separator } from './ui/separator';
 import { Trash2, Plus, Edit, Calendar, AlertCircle, Tag, CheckCircle, Circle, DollarSign, Lock, Receipt, Copy, Loader2 } from 'lucide-react';
-import { FinanceiroContext, GastoFixo, Divida, Pagamento, Transacao } from '../App';
+import { FinanceiroContext, GastoFixo, Divida, Pagamento, Transacao, useFinanceiro } from '../App';
 import CategoriasManager from './CategoriasManager';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -31,9 +31,8 @@ function isMesmoGastoFixoMes(
 
 export default function GastosFixosManager() {
   const confirm = useConfirm();
-  const context = useContext(FinanceiroContext);
+  const context = useFinanceiro();
   const { currentUser } = useAuth();
-  if (!context) return null;
 
   const { gastosFixos, setGastosFixos, categorias, setCategorias, saveGastoFixo, deleteGastoFixo, saveCategoria, caixas, setCaixas, saveCaixa, dividas, setDividas, saveDivida, saveTransacao, deleteTransacao, transacoes, cartoes, comprasCartao, saveCompraCartao } = context as any;
   
