@@ -61,12 +61,8 @@ export default function DividasManager() {
   const [modoPagamento, setModoPagamento] = useState<'pay' | 'refund'>('pay');
   const [dataPagamento, setDataPagamento] = useState('');
   const [horaPagamento, setHoraPagamento] = useState('');
-  const [selectedMonth, setSelectedMonth] = useState(() => {
-    const d = new Date();
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    return `${y}-${m}`; // YYYY-MM
-  });
+  // O mês vem do contexto, compartilhado com as outras telas.
+  const { selectedMonth, setSelectedMonth } = context as any;
 
   // Assinar itens de fatura (por cartão) do mês selecionado
   useEffect(() => {
