@@ -58,10 +58,8 @@ export default function CaixasManager() {
   } = context;
 
   // Mês selecionado para exibição
-  const [selectedMonth, setSelectedMonth] = useState(() => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-  });
+  // O mês vem do contexto, compartilhado com as outras telas.
+  const { selectedMonth, setSelectedMonth } = context;
   
   // Estado para controlar último mês verificado para replicação
   const [lastCheckedMonth, setLastCheckedMonth] = useState<string>(selectedMonth);
