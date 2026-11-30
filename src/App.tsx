@@ -15,7 +15,6 @@ import DividasManager from './components/DividasManager';
 import UserMenu from './components/UserMenu';
 import AuthWrapper from './components/Auth/AuthWrapper';
 import LoadingSpinner from './components/LoadingSpinner';
-import Logo from './components/Logo';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { Toaster } from './components/ui/sonner';
 import { ConfirmProvider } from './contexts/ConfirmContext';
@@ -45,6 +44,9 @@ export interface Transacao {
   transferenciaId?: string;
   caixaTransferenciaId?: string;
   transferenciaDirecao?: 'origem' | 'destino';
+  /** Cartão cuja fatura esta transação paga, e a competência da fatura. */
+  referenceCardId?: string;
+  referencePeriod?: string;
 }
 
 export interface GastoFixo {
@@ -89,6 +91,12 @@ export interface Divida {
   debtId?: string; // Chave de agrupamento para identificar todas as parcelas da mesma dívida (NOVO)
   quitadaEm?: string; // YYYY-MM se a dívida foi quitada antecipadamente
   inativa?: boolean; // Flag para soft delete de parcelas futuras após quitação
+  /**
+   * Instrução de gravação, não um dado da dívida: pede ao serviço para
+   * atualizar apenas o documento desta competência, sem propagar para as
+   * outras parcelas.
+   */
+  atualizarSomenteEsteMes?: boolean;
 }
 
 export interface Cofrinho {
@@ -98,7 +106,7 @@ export interface Cofrinho {
   tipo?: 'cdi' | 'manual';
   dataAplicacao?: string; // YYYY-MM-DD
   valorAplicado?: number; // aporte inicial
-  aportes?: { data: string; valor: number }[]; // aportes adicionais
+  aportes?: { data: string; hora?: string; valor: number }[]; // aportes adicionais
   percentualCDI?: number; // somente quando tipo = 'cdi'
   rendimentoMensal?: number; // legado; manter para compatibilidade visual
   dataCriacao: string;
@@ -168,6 +176,9 @@ export interface FinanceiroContextType {
   setCategorias: React.Dispatch<React.SetStateAction<Categoria[]>>;
   receitasPrevistas: ReceitaPrevista[];
   setReceitasPrevistas: React.Dispatch<React.SetStateAction<ReceitaPrevista[]>>;
+  /** Mês exibido, compartilhado por todas as telas (YYYY-MM). */
+  selectedMonth: string;
+  setSelectedMonth: React.Dispatch<React.SetStateAction<string>>;
   selectedCaixaId: string | null;
   setSelectedCaixaId: React.Dispatch<React.SetStateAction<string | null>>;
   goToTab: (key: string) => void;
@@ -198,6 +209,22 @@ export interface FinanceiroContextType {
 
 export const FinanceiroContext = React.createContext<FinanceiroContextType | null>(null);
 
+/**
+ * Acesso ao contexto financeiro.
+ *
+ * Lança quando usado fora do provider, em vez de devolver null. Isso permite
+ * que os componentes chamem os próprios hooks sem um `if (!context) return null`
+ * antes — um retorno condicional ali muda a ordem dos hooks entre renderizações,
+ * que é justamente o que as regras de hooks do React proíbem.
+ */
+export const useFinanceiro = (): FinanceiroContextType => {
+  const context = React.useContext(FinanceiroContext);
+  if (!context) {
+    throw new Error('useFinanceiro precisa estar dentro de FinanceiroContext.Provider');
+  }
+  return context;
+};
+
 const menuItems = [
   { icon: Home, label: 'Dashboard', key: 'dashboard' },
   { icon: Wallet, label: 'Caixas', key: 'caixas' },
@@ -215,7 +242,6 @@ function AppContent() {
     }
   });
   const [isSheetOpen, setIsSheetOpen] = useState(false);
-  const { theme, resolvedTheme } = useTheme();
   const isMobile = useIsMobile();
   const { currentUser, loading } = useAuth();
   
@@ -229,6 +255,13 @@ function AppContent() {
   const [cofrinhos, setCofrinhos] = useState<Cofrinho[]>([]);
   const [categorias, setCategorias] = useState<Categoria[]>([]);
   const [receitasPrevistas, setReceitasPrevistas] = useState<ReceitaPrevista[]>([]);
+  // Mês exibido por Dashboard, Caixas, Dívidas e Gastos Fixos. Fica aqui para
+  // que trocar o mês em uma tela valha para todas, em vez de cada uma voltar
+  // ao mês corrente ao ser aberta.
+  const [selectedMonth, setSelectedMonth] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  });
   const [selectedCaixaId, setSelectedCaixaId] = useState<string | null>(null);
 
   // Configurar listeners do Firebase ou localStorage quando o usuário logar
@@ -271,7 +304,7 @@ function AppContent() {
       try {
         await (firebaseService as any).moveReceitasBetweenPeriods?.(currentUser.uid, '2025-09', '2025-10');
         localStorage.setItem(flag, '1');
-      } catch (e) {
+      } catch (_e) {
         // silencioso
       }
     })();
@@ -487,6 +520,8 @@ function AppContent() {
     setCategorias,
     receitasPrevistas,
     setReceitasPrevistas,
+    selectedMonth,
+    setSelectedMonth,
     selectedCaixaId,
     setSelectedCaixaId,
     goToTab: (key: string) => {
@@ -511,10 +546,13 @@ function AppContent() {
     deleteCategoria,
     saveReceitaPrevista,
     deleteReceitaPrevista,
-    saveCartao: async (card: CartaoCredito) => { if (currentUser) await (firebaseService as any).saveCreditCard(currentUser.uid, card); },
-    deleteCartao: async (cardId: string) => { if (currentUser) await (firebaseService as any).deleteCreditCard(currentUser.uid, cardId); },
-    saveCompraCartao: async (purchase: CompraCartao) => { if (currentUser) await (firebaseService as any).saveCreditCardPurchase(currentUser.uid, purchase); },
-    deleteCompraCartao: async (purchaseId: string, opts?: any) => { if (currentUser) await (firebaseService as any).deleteCreditCardPurchase(currentUser.uid, purchaseId, opts); },
+    // As versões nomeadas acima também atualizam comprasCartao na hora, em vez
+    // de esperar o listener do Firestore voltar. As cópias embutidas que viviam
+    // aqui faziam só a gravação, e a lista demorava a refletir a mudança.
+    saveCartao,
+    deleteCartao,
+    saveCompraCartao,
+    deleteCompraCartao,
   };
 
   // Mostrar loading enquanto carrega
@@ -561,7 +599,6 @@ function AppContent() {
     } catch {}
     setIsSheetOpen(false);
   };
-  const goToTab = (key: string) => handleTabChange(key);
 
   // Layout Mobile
   if (isMobile) {

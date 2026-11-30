@@ -1,5 +1,5 @@
 import { useConfirm } from '../contexts/ConfirmContext';
-import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
@@ -10,9 +10,12 @@ import { Badge } from './ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table';
 import { Progress } from './ui/progress';
 import { Trash2, Plus, Edit, Calendar, CheckCircle, Circle, CreditCard, DollarSign, Wallet, Loader2, Archive } from 'lucide-react';
-import { FinanceiroContext, Divida, GastoFixo, CartaoCredito, CompraCartao } from '../App';
+import { Caixa, Divida, CartaoCredito, CompraCartao, useFinanceiro } from '../App';
 import { calculateMonthlyTotals } from '../utils/monthlyCalculations';
-import { subscribeToCreditCardInvoiceItems, markCreditCardInvoiceItemsPaid, markCreditCardInvoiceItemsRefunded, CreditCardInvoiceItem } from '../services/firebaseService';
+import { formatarDataBR } from '../utils/datas';
+import { caixaSaldoNoMes } from '../utils/cofrinhoCalculations';
+import { deduplicarParcelas, parcelasParaInativar } from '../utils/quitacao';
+import { subscribeToCreditCardInvoiceItems, markCreditCardInvoiceItemsRefunded, CreditCardInvoiceItem } from '../services/firebaseService';
 import { toast } from 'sonner';
 
 type DividaView = Divida & { dataVencimentoExibida?: string };
@@ -23,10 +26,9 @@ function getQuitYM(d: Divida): { y: number; m: number } | null {
 
 export default function DividasManager() {
   const confirm = useConfirm();
-  const context = useContext(FinanceiroContext);
-  if (!context) return null;
+  const context = useFinanceiro();
 
-  const { dividas, setDividas, saveDivida, deleteDivida, caixas, saveCaixa, transacoes, saveTransacao, deleteTransacao, cartoes = [], setCartoes, comprasCartao = [], setComprasCartao, saveCartao, saveCompraCartao, categorias = [], currentUser } = context as any;
+  const { dividas, setDividas, saveDivida, deleteDivida, caixas, saveCaixa, transacoes, saveTransacao, deleteTransacao, cartoes = [], setCartoes, comprasCartao = [], setComprasCartao, saveCartao, saveCompraCartao, categorias = [], currentUser } = context;
 
   // Fonte mensal para cartões (igual dívidas): itens da fatura do mês selecionado
   const [invoiceItemsByCard, setInvoiceItemsByCard] = useState<Record<string, CreditCardInvoiceItem[]>>({});
@@ -60,12 +62,8 @@ export default function DividasManager() {
   const [modoPagamento, setModoPagamento] = useState<'pay' | 'refund'>('pay');
   const [dataPagamento, setDataPagamento] = useState('');
   const [horaPagamento, setHoraPagamento] = useState('');
-  const [selectedMonth, setSelectedMonth] = useState(() => {
-    const d = new Date();
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    return `${y}-${m}`; // YYYY-MM
-  });
+  // O mês vem do contexto, compartilhado com as outras telas.
+  const { selectedMonth, setSelectedMonth } = context;
 
   // Assinar itens de fatura (por cartão) do mês selecionado
   useEffect(() => {
@@ -119,30 +117,12 @@ export default function DividasManager() {
   const [purchaseDataUltimoPagamento, setPurchaseDataUltimoPagamento] = useState('');
   const [expandedCardId, setExpandedCardId] = useState<string | null>(null);
 
-  // Auto-heal: Inativar parcelas futuras de dívidas já quitadas
+  // Auto-heal: inativa parcelas que ficaram ativas depois de uma quitação
+  // antecipada. A regra de quais parcelas entram vive em utils/quitacao.
   useEffect(() => {
     if (!dividas || dividas.length === 0) return;
-    const dividasQuitadas = dividas.filter(d => d.quitadaEm);
-    dividasQuitadas.forEach(quitada => {
-      if (quitada.tipo === 'parcelada' && quitada.parcelas > 1 && quitada.parcelaIndex) {
-        const debtIdBase = quitada.debtId || (quitada.id.includes('-') ? quitada.id.substring(0, quitada.id.lastIndexOf('-')) : quitada.id);
-        const currentIndex = quitada.parcelaIndex;
-        
-        const futurasAtivas = dividas.filter(d => {
-          const idBase = d.debtId || (d.id.includes('-') ? d.id.substring(0, d.id.lastIndexOf('-')) : d.id);
-          return idBase === debtIdBase && d.parcelaIndex && d.parcelaIndex > currentIndex && !d.inativa;
-        });
-        
-        if (futurasAtivas.length > 0) {
-          futurasAtivas.forEach(futura => {
-            saveDivida({
-              ...futura,
-              inativa: true,
-              atualizarSomenteEsteMes: true
-            } as any).catch(() => {});
-          });
-        }
-      }
+    parcelasParaInativar(dividas).forEach(parcela => {
+      saveDivida({ ...parcela, inativa: true, atualizarSomenteEsteMes: true } as any).catch(() => {});
     });
   }, [dividas, saveDivida]);
   
@@ -383,12 +363,16 @@ export default function DividasManager() {
   };
 
   const handleArquivarCard = async (c: CartaoCredito) => {
-    if (
-      !confirm(
-        `Arquivar "${c.nome}"?\n\n• Deixa de aparecer em "Nova compra".\n• Nos meses a partir de ${selectedMonth.split('-').reverse().join('/')} some da lista se não houver fatura/parcela naquele mês.\n• Meses anteriores continuam mostrando o cartão e o histórico.`
-      )
-    )
-      return;
+    const mesFormatado = selectedMonth.split('-').reverse().join('/');
+    const confirmado = await confirm({
+      title: `Arquivar "${c.nome}"?`,
+      message:
+        'O cartão deixa de aparecer em "Nova compra". A partir de ' +
+        `${mesFormatado} ele some da lista nos meses sem fatura ou parcela. ` +
+        'Meses anteriores continuam mostrando o cartão e o histórico.',
+      confirmText: 'Arquivar',
+    });
+    if (!confirmado) return;
     try {
       const atualizado: CartaoCredito = {
         ...c,
@@ -403,28 +387,25 @@ export default function DividasManager() {
   };
 
   const handleDeleteCard = async (cardId: string) => {
-    if (
-      !confirm(
-        'Excluir DEFINITIVAMENTE este cartão e todas as compras? O histórico de faturas será apagado. Para só ocultar cartões novos mantendo o passado, use Arquivar.'
-      )
-    )
-      return;
+    const confirmado = await confirm({
+      title: 'Excluir o cartão e todas as compras?',
+      message:
+        'O histórico de faturas será apagado e esta ação não pode ser desfeita. ' +
+        'Para apenas ocultar o cartão nas compras novas, mantendo o passado, use Arquivar.',
+      confirmText: 'Excluir',
+    });
+    if (!confirmado) return;
+
     try {
-      // Estornar transações de todas as compras deste cartão
+      // As transações das compras são estornadas pelo efeito que observa
+      // comprasCartao, por isso basta remover as compras e o cartão.
       const compras = (comprasCartao as CompraCartao[]).filter(p => p.cardId === cardId);
-      for (const c of compras) {
-        // As transações serão revertidas automaticamente pelo useEffect
-      }
-
-
-      // remover compras deste cartão
       for (const c of compras) {
         await (context as any).deleteCompraCartao(c.id);
       }
 
-      // remover cartão
       await (context as any).deleteCartao(cardId);
-    } catch (e) {
+    } catch (_e) {
       toast.error('Não foi possível excluir o cartão.');
     }
   };
@@ -463,7 +444,7 @@ export default function DividasManager() {
         parcelas: purchase.parcelas,
       });
       setComprasCartao((prev: CompraCartao[]) => prev.filter(p => p.id !== purchase.id));
-    } catch (e) {
+    } catch (_e) {
       toast.error('Não foi possível excluir a compra.');
     }
   };
@@ -493,7 +474,7 @@ export default function DividasManager() {
       setIsEditCardDialogOpen(false);
       setEditingCard(null);
       setCardName(''); setCardLimit('');
-    } catch (e) {
+    } catch (_e) {
       toast.error('Não foi possível salvar o cartão.');
     }
     setIsSubmittingEditCard(false);
@@ -518,7 +499,7 @@ export default function DividasManager() {
           parcelas: compraOriginal.parcelas.toString(),
           valorParcela: compraOriginal.valorParcela.toString(),
           dataVencimento: `${compraOriginal.startMonth}-${String(compraOriginal.startDay || 5).padStart(2, '0')}`,
-          tipo: compraOriginal.parcelas > 1 ? 'parcelada' : 'total',
+          tipo: (compraOriginal.parcelas > 1 ? 'parcelada' : 'total') as 'parcelada' | 'total',
           categoria: 'Cartão de Crédito',
           emAndamento: (compraOriginal.parcelasPagas || 0) > 0,
           parcelaAtual: (compraOriginal.parcelasPagas || 0) > 0 ? ((compraOriginal.parcelasPagas || 0) + 1).toString() : '',
@@ -598,7 +579,7 @@ export default function DividasManager() {
         await removerTransacoesPagamentoDividaMes(divida); // remove transação de pgto do mês atual
         setDividas((prev) => prev.filter((d) => d.debtId !== baseId && d.id !== baseId && !d.id?.startsWith(`${baseId}-`)));
       }
-    } catch (e) {
+    } catch (_e) {
       toast.error('Não foi possível excluir a dívida.');
     }
   };
@@ -620,7 +601,7 @@ export default function DividasManager() {
           parcelas: compra.parcelas,
         });
         setComprasCartao((prev: CompraCartao[]) => prev.filter(p => p.id !== purchaseId));
-      } catch (e) {
+      } catch (_e) {
         toast.error('Não foi possível excluir a compra do cartão.');
       }
       return;
@@ -1198,6 +1179,14 @@ export default function DividasManager() {
     }
   };
 
+  // Saldo do caixa escolhido no diálogo de pagamento. É o mesmo número exibido
+  // e o mesmo usado na validação: antes a tela mostrava o saldo calculado do
+  // mês e a trava comparava com o campo bruto caixa.saldo, que é outra conta.
+  const caixaDoPagamento = (caixas || []).find((c: Caixa) => c.id === caixaPagamento);
+  const saldoDoCaixaDePagamento = caixaDoPagamento
+    ? caixaSaldoNoMes(caixaDoPagamento, selectedMonth, transacoes || [])
+    : 0;
+
   const processarPagamento = async (valorPagamento: number) => {
     // Evitar duplo clique
     if (isSavingRef.current) return;
@@ -1210,8 +1199,10 @@ export default function DividasManager() {
         return; 
       }
       // Bloqueio de saldo negativo
-      const c = (caixas || []).find((x: any) => x.id === caixaPagamento);
-      if (c && c.saldo < valorPagamento) { toast.error('Saldo insuficiente no caixa selecionado.'); return; }
+      if (caixaDoPagamento && saldoDoCaixaDePagamento < valorPagamento) {
+        toast.error('Saldo insuficiente no caixa selecionado.');
+        return;
+      }
 
     if (dividaSelecionada) {
       // Verificar se é pagamento de cartão (dívida temporária)
@@ -1753,49 +1744,10 @@ export default function DividasManager() {
     return y0 === selY && m0 === selM;
   });
 
-  // Deduplicação: agrupa por debtId ou características semânticas, mantém maior parcelaIndex
-  const getGroupKey = (d: Divida): string => {
-    if (d.debtId) {
-      return `debtId:${d.debtId}-${d.periodo || 'sem-periodo'}`;
-    }
-    
-    const descNormalizada = d.descricao.trim().toLowerCase();
-    const valorTotalNormalizado = Math.round(d.valorTotal * 100);
-    const parcelas = d.parcelas || 1;
-    if (d.tipo === 'parcelada' && d.parcelaIndex !== undefined) {
-      return `sem:${descNormalizada}-${valorTotalNormalizado}-${parcelas}-${d.periodo || 'sem-periodo'}`;
-    }
-    return `sem:${descNormalizada}-${valorTotalNormalizado}-${d.periodo || 'sem-periodo'}`;
-  };
-  
-  const dividasPorGrupo = new Map<string, Divida[]>();
-  dividasFiltradas.forEach((d) => {
-    const chave = getGroupKey(d);
-    if (!dividasPorGrupo.has(chave)) {
-      dividasPorGrupo.set(chave, []);
-    }
-    dividasPorGrupo.get(chave)!.push(d);
-  });
-  
-  const dividasUnicas = new Map<string, Divida>();
-  dividasPorGrupo.forEach((grupo, chaveGrupo) => {
-    if (grupo.length === 1) {
-      dividasUnicas.set(chaveGrupo, grupo[0]);
-      return;
-    }
-    grupo.sort((a, b) => {
-      if (a.parcelaIndex !== undefined && b.parcelaIndex !== undefined) {
-        const diff = b.parcelaIndex - a.parcelaIndex;
-        if (diff !== 0) return diff;
-      }
-      const dataA = new Date(a.dataVencimento + 'T00:00:00').getTime();
-      const dataB = new Date(b.dataVencimento + 'T00:00:00').getTime();
-      return dataB - dataA;
-    });
-    dividasUnicas.set(chaveGrupo, grupo[0]);
-  });
-  
-  const dividasFiltradasUnicas = Array.from(dividasUnicas.values());
+  // Deduplicação: colapsa documentos repetidos da mesma parcela. A regra vive
+  // em utils/quitacao e agrupa apenas por debtId — agrupar por descrição e
+  // valor escondia gastos legítimos de mesmo nome no mesmo mês.
+  const dividasFiltradasUnicas = deduplicarParcelas(dividasFiltradas);
 
   const allDividasForView: DividaView[] = dividasFiltradasUnicas.map((d) => {
     const original = new Date(d.dataVencimento + 'T00:00:00');
@@ -2204,39 +2156,7 @@ export default function DividasManager() {
               <div className="text-sm mb-1">Caixa selecionado</div>
               <div className="flex items-center justify-between text-sm">
                 <span className="font-medium">{(caixas.find((c: any) => c.id === caixaPagamento)?.nome) || '—'}</span>
-                <span className="text-muted-foreground">Saldo: R$ {(() => {
-                  const caixa = caixas.find((c: any) => c.id === caixaPagamento);
-                  if (!caixa) return '0,00';
-                  // Mesma lógica da página Caixas: initialByMonth propagado + (entradas - saídas) do mês
-                  const ymToIndex = (y: number, m: number) => y * 12 + (m - 1);
-                  const parseYM = (ym: string) => { const [yy, mm] = ym.split('-').map(Number); return { y: yy, m: mm }; };
-                  const nextYM = (y: number, m: number) => { const nm = m === 12 ? 1 : m + 1; const ny = m === 12 ? y + 1 : y; return { y: ny, m: nm }; };
-                  const monthlyTotalFor = (caixaId: string, y: number, m: number) => {
-                    return (transacoes || [])
-                      .filter((t: any) => t.caixaId === caixaId)
-                      .filter((t: any) => { const d = new Date(t.data + 'T00:00:00'); return d.getFullYear() === y && d.getMonth() === (m - 1); })
-                      .reduce((s: number, t: any) => s + (t.tipo === 'entrada' ? t.valor : -t.valor), 0);
-                  };
-                  const computeInitialForMonth = (cx: any, ym: string) => {
-                    const init = cx.initialByMonth as Record<string, number> | undefined;
-                    if (init && Object.prototype.hasOwnProperty.call(init, ym)) return (init as any)[ym] ?? 0;
-                    if (!init) return 0;
-                    const { y: ty, m: tm } = parseYM(ym);
-                    let bestKey: string | null = null;
-                    Object.keys(init).forEach(k => { const { y, m } = parseYM(k); if (ymToIndex(y, m) <= ymToIndex(ty, tm)) { if (bestKey === null) bestKey = k; else { const { y: by, m: bm } = parseYM(bestKey); if (ymToIndex(y, m) > ymToIndex(by, bm)) bestKey = k; } } });
-                    if (!bestKey) return 0;
-                    const { y: sy, m: sm } = parseYM(bestKey);
-                    let current = (init as any)[bestKey] ?? 0;
-                    let cy = sy, cm = sm;
-                    while (!(cy === ty && cm === tm)) { current = current + monthlyTotalFor(cx.id, cy, cm); const n = nextYM(cy, cm); cy = n.y; cm = n.m; }
-                    return current;
-                  };
-                  const [yy, mm] = selectedMonth.split('-').map(Number);
-                  const initial = computeInitialForMonth(caixa, selectedMonth);
-                  const totalMes = monthlyTotalFor(caixa.id, yy, mm);
-                  const saldoFinalMes = initial + totalMes;
-                  return saldoFinalMes.toLocaleString('pt-BR', { minimumFractionDigits: 2 });
-                })()}</span>
+                <span className="text-muted-foreground">Saldo: R$ {saldoDoCaixaDePagamento.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
               </div>
             </div>
             <div className="space-y-2">
@@ -2773,7 +2693,7 @@ export default function DividasManager() {
                                         {(() => {
                                           const dc = (it as any).dataCompra || compra?.dataCompra;
                                           if (!dc) return '-';
-                                          try { return new Date(dc).toLocaleDateString('pt-BR'); } catch { return dc; }
+                                          return formatarDataBR(dc) || dc;
                                         })()}
                                       </div>
                                     </td>

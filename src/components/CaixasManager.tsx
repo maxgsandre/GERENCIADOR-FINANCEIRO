@@ -1,6 +1,6 @@
 import { useConfirm } from '../contexts/ConfirmContext';
 import { toast } from 'sonner';
-import React, { useContext, useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
@@ -9,9 +9,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from './ui/dialog';
 import { Badge } from './ui/badge';
 import { Separator } from './ui/separator';
-import { Progress } from './ui/progress';
-import { Trash2, Plus, Edit, Wallet, PiggyBank, CreditCard, TrendingUp, Target, Percent, DollarSign, CheckCircle, Circle, Calendar, Copy, Loader2 } from 'lucide-react';
-import { FinanceiroContext, Caixa, Cofrinho, ReceitaPrevista } from '../App';
+import { Trash2, Plus, Edit, Wallet, PiggyBank, TrendingUp, Percent, DollarSign, CheckCircle, Circle, Calendar, Copy, Loader2 } from 'lucide-react';
+import { formatarDataBR } from '../utils/datas';
+import { corPorSinal } from '../utils/formato';
+import { Caixa, Cofrinho, ReceitaPrevista, useFinanceiro } from '../App';
 import { useAuth } from '../contexts/AuthContext';
 import { auth } from '../lib/firebase';
 
@@ -31,8 +32,7 @@ const tiposLabel = {
 
 export default function CaixasManager() {
   const confirm = useConfirm();
-  const context = useContext(FinanceiroContext);
-  if (!context) return null;
+  const context = useFinanceiro();
 
   const { currentUser } = useAuth();
 
@@ -42,7 +42,6 @@ export default function CaixasManager() {
     cofrinhos, 
     setCofrinhos, 
     receitasPrevistas, 
-    setReceitasPrevistas, 
     saveReceitaPrevista, 
     deleteReceitaPrevista,
     saveCaixa,
@@ -56,10 +55,8 @@ export default function CaixasManager() {
   } = context;
 
   // Mês selecionado para exibição
-  const [selectedMonth, setSelectedMonth] = useState(() => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-  });
+  // O mês vem do contexto, compartilhado com as outras telas.
+  const { selectedMonth, setSelectedMonth } = context;
   
   // Estado para controlar último mês verificado para replicação
   const [lastCheckedMonth, setLastCheckedMonth] = useState<string>(selectedMonth);
@@ -464,7 +461,7 @@ export default function CaixasManager() {
             
             await saveReceitaPrevista(receitaMigrada);
           }
-        } catch (error) {
+        } catch (_error) {
           console.error('Erro ao migrar receita');
         }
       });
@@ -629,7 +626,7 @@ export default function CaixasManager() {
       if (!receita) return;
 
       // Criar objeto sem o campo caixaId (remover ao invés de undefined)
-      const { caixaId, ...receitaSemCaixa } = receita;
+      const { caixaId: _caixaId, ...receitaSemCaixa } = receita;
       const receitaAtualizada: ReceitaPrevista = {
         ...receitaSemCaixa,
         recebido: false,
@@ -727,7 +724,7 @@ export default function CaixasManager() {
           const svc = await import('../services/firebaseService');
           (svc as any).replicateReceitasIfNeeded && currentUser?.uid && await (svc as any).replicateReceitasIfNeeded(currentUser.uid, selectedMonth);
         }
-      } catch (e) {
+      } catch (_e) {
         // silencioso
       } finally {
         setLastCheckedMonth(selectedMonth);
@@ -930,7 +927,7 @@ export default function CaixasManager() {
           <CardDescription>Saldo final dos caixas no mês + cofrinhos</CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="text-3xl font-bold text-green-600">
+          <div className={`text-3xl font-bold ${corPorSinal(totalGeral)}`}>
             R$ {formatBR2.format(totalGeral)}
           </div>
         </CardContent>
@@ -1174,7 +1171,7 @@ export default function CaixasManager() {
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1 text-sm text-muted-foreground">
                     <Calendar className="h-4 w-4" />
-                    <span>Vencimento: {new Date(receita.dataVencimentoAjustada).toLocaleDateString('pt-BR')}</span>
+                    <span>Vencimento: {formatarDataBR(receita.dataVencimentoAjustada)}</span>
                   </div>
                   <div className="flex gap-2">
                     <Button

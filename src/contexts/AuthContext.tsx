@@ -127,7 +127,7 @@ function FirebaseAuthProvider({ children }: { children: React.ReactNode }) {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setCurrentUser(user);
       setLoading(false);
-    }, (error) => {
+    }, (_error) => {
       console.error('Erro na autenticação Firebase');
       setLoading(false);
     });

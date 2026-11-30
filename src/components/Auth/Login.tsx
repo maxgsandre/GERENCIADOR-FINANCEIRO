@@ -1,4 +1,3 @@
-import { useConfirm } from '../../contexts/ConfirmContext';
 import { toast } from 'sonner';
 import React, { useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
@@ -7,7 +6,7 @@ import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { Alert, AlertDescription } from '../ui/alert';
 import { Separator } from '../ui/separator';
-import { Eye, EyeOff, Mail, Lock, Info } from 'lucide-react';
+import { Eye, EyeOff, Mail, Lock } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '../ui/dialog';
 
@@ -203,7 +202,7 @@ export default function Login({ onToggleMode }: LoginProps) {
                           await resetPassword(forgotEmail);
                           setIsForgotOpen(false);
                           toast.info('Enviamos um link para ' + forgotEmail);
-                        } catch (e: any) {
+                        } catch (_e: any) {
                           setForgotError('Não foi possível enviar o email.');
                         } finally {
                           setSendingReset(false);

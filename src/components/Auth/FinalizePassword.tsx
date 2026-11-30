@@ -6,7 +6,6 @@ import { Label } from '../ui/label';
 import { Alert, AlertDescription } from '../ui/alert';
 import { Eye, EyeOff, Lock, Mail, User } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
-import { auth } from '../../lib/firebase';
 
 export default function FinalizePassword() {
   const { finalizeSignUp, currentUser } = useAuth();

@@ -1,6 +1,6 @@
 import { useConfirm } from '../contexts/ConfirmContext';
 import { toast } from 'sonner';
-import React, { useContext, useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
@@ -11,8 +11,8 @@ import { Badge } from './ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table';
 import { Switch } from './ui/switch';
 import { Separator } from './ui/separator';
-import { Trash2, Plus, Edit, Calendar, AlertCircle, Tag, CheckCircle, Circle, DollarSign, Lock, Receipt, Copy, Loader2 } from 'lucide-react';
-import { FinanceiroContext, GastoFixo, Divida, Pagamento, Transacao } from '../App';
+import { Trash2, Plus, Edit, Calendar, AlertCircle, Tag, DollarSign, Lock, Receipt, Copy, Loader2 } from 'lucide-react';
+import { GastoFixo, Divida, Pagamento, Transacao, useFinanceiro } from '../App';
 import CategoriasManager from './CategoriasManager';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -31,11 +31,10 @@ function isMesmoGastoFixoMes(
 
 export default function GastosFixosManager() {
   const confirm = useConfirm();
-  const context = useContext(FinanceiroContext);
+  const context = useFinanceiro();
   const { currentUser } = useAuth();
-  if (!context) return null;
 
-  const { gastosFixos, setGastosFixos, categorias, setCategorias, saveGastoFixo, deleteGastoFixo, saveCategoria, caixas, setCaixas, saveCaixa, dividas, setDividas, saveDivida, saveTransacao, deleteTransacao, transacoes, cartoes, comprasCartao, saveCompraCartao } = context as any;
+  const { gastosFixos, setGastosFixos, categorias, saveGastoFixo, deleteGastoFixo, saveCategoria, caixas, saveCaixa, dividas, setDividas, saveDivida, saveTransacao, transacoes, cartoes, comprasCartao, saveCompraCartao } = context;
   
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isCategoriaDialogOpen, setIsCategoriaDialogOpen] = useState(false);
@@ -305,10 +304,8 @@ export default function GastosFixosManager() {
   }, [isPagamentoOpen, modoPagamento, gastoSelecionado]);
 
   // Mês selecionado para exibição (filtrar parcelas geradas por mês)
-  const [selectedMonth, setSelectedMonth] = useState(() => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-  });
+  // O mês vem do contexto, compartilhado com as outras telas.
+  const { selectedMonth, setSelectedMonth } = context;
 
   const isSaldoInsuficiente = (): boolean => {
     if (!(modoPagamento === 'pay' && caixaSelecionado && gastoSelecionado)) return false;

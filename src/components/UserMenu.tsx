@@ -37,7 +37,10 @@ export default function UserMenu() {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
   }, []);
-  const [exportMonth, setExportMonth] = useState<string>(todayDefault);
+  // Começa no mês que está sendo visto nas telas, e não sempre no mês corrente.
+  const [exportMonth, setExportMonth] = useState<string>(
+    (ctx as any)?.selectedMonth || todayDefault
+  );
 
   const handleLogout = async () => {
     try {
@@ -96,7 +99,10 @@ export default function UserMenu() {
           <span>{theme === 'dark' ? 'Modo Claro' : 'Modo Escuro'}</span>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => setIsExportOpen(true)}>
+        <DropdownMenuItem onClick={() => {
+          setExportMonth((ctx as any)?.selectedMonth || todayDefault);
+          setIsExportOpen(true);
+        }}>
           <Download className="mr-2 h-4 w-4" />
           <span>Exportar Dados</span>
         </DropdownMenuItem>
@@ -159,7 +165,7 @@ export default function UserMenu() {
                 await changePassword(currentPassword, newPassword);
                 setIsChangeOpen(false);
                 toast.success('Senha alterada com sucesso.');
-              } catch (e: any) {
+              } catch (_e: any) {
                 toast.error('Não foi possível alterar a senha.');
               } finally {
                 setLoading(false);
@@ -190,7 +196,7 @@ export default function UserMenu() {
                 await updateName(name.trim());
                 setIsEditOpen(false);
                 toast.success('Perfil atualizado.');
-              } catch (e) {
+              } catch (_e) {
                 toast.error('Não foi possível atualizar o perfil.');
               } finally {
                 setLoading(false);

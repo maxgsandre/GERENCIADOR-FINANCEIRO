@@ -55,6 +55,8 @@
             "@commitlint/config-conventional": "^19.5.0",
             "@eslint/js": "^9.39.4",
             "@types/node": "^20.10.0",
+            "@types/react": "^18.3.32",
+            "@types/react-dom": "^18.3.7",
             "@vitejs/plugin-react-swc": "^3.10.2",
             "eslint": "^9.39.4",
             "eslint-config-prettier": "^10.1.8",
@@ -65,12 +67,18 @@
             "prettier": "^3.8.1",
             "typescript": "^6.0.2",
             "typescript-eslint": "^8.58.0",
-            "vite": "6.3.5"
+            "vite": "6.3.5",
+            "vitest": "^3.2.7"
       },
       "scripts": {
             "dev": "vite",
             "build": "vite build",
             "lint": "eslint .",
+            "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+            "test:watch": "vitest",
+            "emulator": "firebase emulators:start --only auth,firestore",
+            "emulator:seed": "node scripts/seed-emulator.mjs",
             "lint:fix": "eslint . --fix",
             "format": "prettier . --write",
             "format:check": "prettier . --check",

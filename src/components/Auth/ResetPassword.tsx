@@ -4,7 +4,7 @@ import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { Alert, AlertDescription } from '../ui/alert';
-import { Eye, EyeOff, Lock, Mail } from 'lucide-react';
+import { Eye, EyeOff, Lock } from 'lucide-react';
 import { auth } from '../../lib/firebase';
 import { confirmPasswordReset, verifyPasswordResetCode } from 'firebase/auth';
 
@@ -30,7 +30,7 @@ export default function ResetPassword() {
 				}
 				const mail = await verifyPasswordResetCode(auth, oobCode);
 				if (mounted) setEmail(mail);
-			} catch (e) {
+			} catch (_e) {
 				setError('Este link é inválido ou expirou. Solicite um novo.');
 			}
 		})();
@@ -58,7 +58,7 @@ export default function ResetPassword() {
 			setLoading(true);
 			await confirmPasswordReset(auth, oobCode, password);
 			setSuccess(true);
-		} catch (e) {
+		} catch (_e) {
 			setError('Não foi possível redefinir a senha. Tente novamente.');
 		} finally {
 			setLoading(false);
