@@ -97,7 +97,7 @@ export interface Cofrinho {
   tipo?: 'cdi' | 'manual';
   dataAplicacao?: string; // YYYY-MM-DD
   valorAplicado?: number; // aporte inicial
-  aportes?: { data: string; valor: number }[]; // aportes adicionais
+  aportes?: { data: string; hora?: string; valor: number }[]; // aportes adicionais
   percentualCDI?: number; // somente quando tipo = 'cdi'
   rendimentoMensal?: number; // legado; manter para compatibilidade visual
   dataCriacao: string;
