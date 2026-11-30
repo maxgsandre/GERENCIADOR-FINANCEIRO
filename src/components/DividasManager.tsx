@@ -27,7 +27,7 @@ export default function DividasManager() {
   const confirm = useConfirm();
   const context = useFinanceiro();
 
-  const { dividas, setDividas, saveDivida, deleteDivida, caixas, saveCaixa, transacoes, saveTransacao, deleteTransacao, cartoes = [], setCartoes, comprasCartao = [], setComprasCartao, saveCartao, saveCompraCartao, categorias = [], currentUser } = context as any;
+  const { dividas, setDividas, saveDivida, deleteDivida, caixas, saveCaixa, transacoes, saveTransacao, deleteTransacao, cartoes = [], setCartoes, comprasCartao = [], setComprasCartao, saveCartao, saveCompraCartao, categorias = [], currentUser } = context;
 
   // Fonte mensal para cartões (igual dívidas): itens da fatura do mês selecionado
   const [invoiceItemsByCard, setInvoiceItemsByCard] = useState<Record<string, CreditCardInvoiceItem[]>>({});
@@ -62,7 +62,7 @@ export default function DividasManager() {
   const [dataPagamento, setDataPagamento] = useState('');
   const [horaPagamento, setHoraPagamento] = useState('');
   // O mês vem do contexto, compartilhado com as outras telas.
-  const { selectedMonth, setSelectedMonth } = context as any;
+  const { selectedMonth, setSelectedMonth } = context;
 
   // Assinar itens de fatura (por cartão) do mês selecionado
   useEffect(() => {

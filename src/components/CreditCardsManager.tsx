@@ -11,7 +11,7 @@ import { CartaoCredito, CompraCartao, useFinanceiro } from '../App';
 export default function CreditCardsManager() {
   const context = useFinanceiro();
 
-  const { cartoes, setCartoes, comprasCartao, setComprasCartao, saveCartao, saveCompraCartao } = context as any;
+  const { cartoes, setCartoes, comprasCartao, setComprasCartao, saveCartao, saveCompraCartao } = context;
 
   const [isCardDialogOpen, setIsCardDialogOpen] = useState(false);
   const [isPurchaseDialogOpen, setIsPurchaseDialogOpen] = useState(false);
