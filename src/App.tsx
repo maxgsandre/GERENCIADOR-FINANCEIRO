@@ -168,6 +168,9 @@ export interface FinanceiroContextType {
   setCategorias: React.Dispatch<React.SetStateAction<Categoria[]>>;
   receitasPrevistas: ReceitaPrevista[];
   setReceitasPrevistas: React.Dispatch<React.SetStateAction<ReceitaPrevista[]>>;
+  /** Mês exibido, compartilhado por todas as telas (YYYY-MM). */
+  selectedMonth: string;
+  setSelectedMonth: React.Dispatch<React.SetStateAction<string>>;
   selectedCaixaId: string | null;
   setSelectedCaixaId: React.Dispatch<React.SetStateAction<string | null>>;
   goToTab: (key: string) => void;
@@ -229,6 +232,13 @@ function AppContent() {
   const [cofrinhos, setCofrinhos] = useState<Cofrinho[]>([]);
   const [categorias, setCategorias] = useState<Categoria[]>([]);
   const [receitasPrevistas, setReceitasPrevistas] = useState<ReceitaPrevista[]>([]);
+  // Mês exibido por Dashboard, Caixas, Dívidas e Gastos Fixos. Fica aqui para
+  // que trocar o mês em uma tela valha para todas, em vez de cada uma voltar
+  // ao mês corrente ao ser aberta.
+  const [selectedMonth, setSelectedMonth] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  });
   const [selectedCaixaId, setSelectedCaixaId] = useState<string | null>(null);
 
   // Configurar listeners do Firebase ou localStorage quando o usuário logar
@@ -487,6 +497,8 @@ function AppContent() {
     setCategorias,
     receitasPrevistas,
     setReceitasPrevistas,
+    selectedMonth,
+    setSelectedMonth,
     selectedCaixaId,
     setSelectedCaixaId,
     goToTab: (key: string) => {
