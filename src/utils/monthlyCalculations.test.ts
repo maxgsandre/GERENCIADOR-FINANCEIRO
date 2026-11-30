@@ -115,6 +115,22 @@ describe('getMonthlyDue', () => {
     expect(getMonthlyDue(p, '2026-09')).toBeLessThan(p.valorTotal);
   });
 
+  it('conta uma esporadica legada que vence no dia 1 no mes certo', () => {
+    // Regressão: a competência vinha de new Date(dataVencimento), que em UTC-3
+    // jogava o dia 1 para o mês anterior.
+    const antiga = divida({ dataVencimento: '2026-09-01', periodo: undefined, valorTotal: 42 });
+
+    expect(getMonthlyDue(antiga, '2026-09')).toBe(42);
+    expect(getMonthlyDue(antiga, '2026-08')).toBe(0);
+  });
+
+  it('conta uma esporadica legada de 1 de janeiro no ano certo', () => {
+    const antiga = divida({ dataVencimento: '2027-01-01', periodo: undefined, valorTotal: 10 });
+
+    expect(getMonthlyDue(antiga, '2027-01')).toBe(10);
+    expect(getMonthlyDue(antiga, '2026-12')).toBe(0);
+  });
+
   it('devolve zero fora da competencia', () => {
     expect(getMonthlyDue(parcela('2026-09'), '2026-10')).toBe(0);
   });
