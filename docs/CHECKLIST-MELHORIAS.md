@@ -177,26 +177,35 @@ Dashboard. A primeira parece correta; a segunda ao menos deixa tudo coerente.
 
 ## Fase 4 — Ajustes visuais
 
-### 4.1 Valor negativo em verde 🟡
+### 4.1 Valor negativo em verde 🟡 — ✅ concluído
 
-- [ ] [`Dashboard.tsx:264`](../src/components/Dashboard.tsx#L264) — "Total em Caixas" tem
+- [x] [`Dashboard.tsx:264`](../src/components/Dashboard.tsx#L264) — "Total em Caixas" tem
   `text-green-600` fixo. Um saldo de `-R$ 3.987,43` é exibido em verde, lendo-se como
   positivo. O "Balanço do Mês" (linha 401) já troca a cor pelo sinal.
-- [ ] Extrair um helper `corPorSinal(valor)` e aplicar nos 16 pontos com cor fixa.
+- [x] Extrair o helper `corPorSinal(valor)` (`src/utils/formato.ts`).
 
-### 4.2 Gráfico de pizza 🟡
+Aplicado só aos **saldos** — "Total em Caixas", "Total Geral" em Caixas (que tinha
+o mesmo defeito) e o saldo de cada cofrinho. Entradas, saídas e gastos continuam
+com cor fixa de propósito: ali o valor é sempre positivo e a cor indica a natureza
+do lançamento, não o sinal.
 
-- [ ] Corrigir o título: o card se chama "Gastos Fixos por Categoria", mas
+### 4.2 Gráfico de pizza 🟡 — ✅ concluído
+
+- [x] Corrigir o título: o card se chama "Gastos Fixos por Categoria", mas
   [`dadosGastos`](../src/components/Dashboard.tsx#L186) soma gastos fixos **mais** dívidas
   esporádicas.
-- [ ] Resolver a contagem dupla: as esporádicas aparecem nesse gráfico e de novo no gráfico
+- [x] Resolver a contagem dupla: as esporádicas aparecem nesse gráfico e de novo no gráfico
   próprio logo abaixo.
-- [ ] Agrupar fatias abaixo de ~2% em "Outros". Hoje toda fatia recebe rótulo, inclusive as
-  de 0% — com 19 categorias os rótulos se sobrepõem e ficam ilegíveis.
+- [x] Agrupar fatias abaixo de 2% em "Outros", só na pizza. O gráfico de barras ao
+  lado continua mostrando todas as categorias, com rolagem.
 
-### 4.3 Interface morta nos cofrinhos 🔵
+A composição agora é a mesma da aba Resumo da exportação — fixos, parcelados,
+cartão e esporádicos — para os dois números baterem. O gráfico de esporádicas
+abaixo virou explicitamente um detalhamento do que já está na pizza.
 
-- [ ] Remover a barra de progresso de "Objetivo" em
+### 4.3 Interface morta nos cofrinhos 🔵 — ✅ concluído
+
+- [x] Remover a barra de progresso de "Objetivo" em
   [`Dashboard.tsx:649`](../src/components/Dashboard.tsx#L649) — ou implementar o campo.
 
 `cofrinho.objetivo` não existe na interface `Cofrinho`, nenhum formulário grava o campo e
