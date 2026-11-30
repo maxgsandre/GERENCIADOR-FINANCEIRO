@@ -5,6 +5,7 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, PieChart, Pie, Cel
 import { FinanceiroContext } from '../App';
 import { TrendingUp, TrendingDown, Wallet, CreditCard, PiggyBank, Percent, ArrowUpCircle, Target, LayoutDashboard } from 'lucide-react';
 import { getMonthlyDue, mapPurchasesAsDividas, getDividasDoMes } from '../utils/monthlyCalculations';
+import { corPorSinal } from '../utils/formato';
 import {
   initialForMonth as initialForMonthShared,
   monthlyTotalFor as monthlyTotalForShared,
@@ -174,23 +175,26 @@ export default function Dashboard() {
     return { nome: caixa.nome, saldo: inicial + totalMes };
   });
 
-  // Dados para gráfico de pizza - gastos por categoria (apenas do mês filtrado)
-  const gastosPorCategoria = gastosFixosDoMes
-    .reduce((acc, gasto) => {
-      acc[gasto.categoria] = (acc[gasto.categoria] || 0) + gasto.valor;
-      return acc;
-    }, {} as Record<string, number>);
+  // Gastos do mês por categoria: tudo o que sai no mês, na mesma composição
+  // usada pela aba Resumo da exportação, para os dois números baterem.
+  const gastosPorCategoria: Record<string, number> = {};
+  const somarCategoria = (categoria: string, valor: number) => {
+    if (valor <= 0) return;
+    gastosPorCategoria[categoria] = (gastosPorCategoria[categoria] || 0) + valor;
+  };
 
-  // Adicionar dívidas esporádicas da lista por categoria
-  dividasEsporadicasDoMes.forEach(divida => {
-    const categoria = divida.categoria || 'Esporádicos';
-    gastosPorCategoria[categoria] = (gastosPorCategoria[categoria] || 0) + getMonthlyDue(divida, selectedMonth);
-  });
+  gastosFixosDoMes.forEach(g => somarCategoria(g.categoria || 'Sem categoria', g.valor));
+  dividasEsporadicasDoMes.forEach(d =>
+    somarCategoria(d.categoria || 'Esporádicos', getMonthlyDue(d, selectedMonth))
+  );
+  dividasParceladasDoMes.forEach(d =>
+    somarCategoria(d.categoria || 'Parcelados', getMonthlyDue(d, selectedMonth))
+  );
+  somarCategoria('Cartão de Crédito', totalParcelasCartaoMes);
 
-  const dadosGastos = Object.entries(gastosPorCategoria).map(([categoria, valor]) => ({
-    name: categoria,
-    value: valor,
-  }));
+  const dadosGastos = Object.entries(gastosPorCategoria)
+    .map(([categoria, valor]) => ({ name: categoria, value: valor }))
+    .sort((a, b) => b.value - a.value);
 
   // Dados separados para gráficos de Gastos Esporádicos
   const gastosEsporadicosPorCategoria = dividasEsporadicasDoMes
@@ -206,6 +210,16 @@ export default function Dashboard() {
   }));
 
   const totalGastosCategorias = dadosGastos.reduce((sum, d) => sum + (d.value as number), 0);
+
+  // A pizza rotula toda fatia. Com muitas categorias os rótulos de 1% ou menos
+  // se sobrepõem e nenhum fica legível, então o que for miúdo vira "Outros".
+  const FATIA_MINIMA = 0.02;
+  const dadosPizza = (() => {
+    if (totalGastosCategorias <= 0) return dadosGastos;
+    const relevantes = dadosGastos.filter(d => d.value / totalGastosCategorias >= FATIA_MINIMA);
+    const restante = totalGastosCategorias - relevantes.reduce((s, d) => s + d.value, 0);
+    return restante > 0 ? [...relevantes, { name: 'Outros', value: restante }] : relevantes;
+  })();
   const maxValorCategoria = dadosGastos.reduce((m, d) => Math.max(m, d.value as number), 0);
   const yAxisMax = maxValorCategoria > 0 ? maxValorCategoria * 1.15 : 1;
 
@@ -259,7 +273,7 @@ export default function Dashboard() {
             <Wallet className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-green-600">
+            <div className={`text-2xl font-bold ${corPorSinal(totalCaixas)}`}>
               R$ {formatBR2.format(totalCaixas)}
             </div>
           </CardContent>
@@ -438,14 +452,14 @@ export default function Dashboard() {
 
         <Card>
           <CardHeader>
-            <CardTitle>Gastos Fixos por Categoria</CardTitle>
-            <CardDescription>Distribuição dos gastos mensais</CardDescription>
+            <CardTitle>Gastos do Mês por Categoria</CardTitle>
+            <CardDescription>Fixos, parcelados, cartão e esporádicos</CardDescription>
           </CardHeader>
           <CardContent>
             <ResponsiveContainer width="100%" height={300}>
               <PieChart>
                 <Pie
-                  data={dadosGastos}
+                  data={dadosPizza}
                   cx="50%"
                   cy="50%"
                   labelLine={true}
@@ -455,7 +469,7 @@ export default function Dashboard() {
                   dataKey="value"
                   paddingAngle={1}
                 >
-                  {dadosGastos.map((entry, index) => (
+                  {dadosPizza.map((entry, index) => (
                     <Cell key={`cell-${index}`} fill={cores[index % cores.length]} />
                   ))}
                 </Pie>
@@ -470,7 +484,7 @@ export default function Dashboard() {
         {/* Gráfico de barras - Gastos por categoria */}
         <Card>
           <CardHeader>
-            <CardTitle>Gastos por Categoria</CardTitle>
+            <CardTitle>Gastos do Mês por Categoria</CardTitle>
             <CardDescription>Valores em reais por categoria</CardDescription>
           </CardHeader>
           <CardContent>
@@ -521,7 +535,7 @@ export default function Dashboard() {
           <Card>
             <CardHeader>
               <CardTitle>Gastos Esporádicos por Categoria</CardTitle>
-              <CardDescription>Distribuição dos gastos não planejados</CardDescription>
+              <CardDescription>Detalhe dos não planejados, já incluídos acima</CardDescription>
             </CardHeader>
             <CardContent>
               <ResponsiveContainer width="100%" height={300}>
@@ -607,9 +621,6 @@ export default function Dashboard() {
           
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-4">
             {cofrinhos.map((cofrinho) => {
-              const progressoObjetivo = cofrinho.objetivo 
-                ? (cofrinho.saldo / cofrinho.objetivo) * 100 
-                : 0;
               const saldoMostrar = cofrinho.tipo === 'cdi' ? computeCdiSaldoLiquido(cofrinho) : cofrinho.saldo;
               const rendimentoMesMostrar = cofrinho.tipo === 'cdi' ? computeCdiRendimentoMensal(cofrinho) : (cofrinho.rendimentoMensal || 0);
               return (
@@ -632,7 +643,7 @@ export default function Dashboard() {
                     <div className="space-y-2">
                       <div className="flex justify-between items-center">
                         <span className="text-sm text-muted-foreground">Saldo</span>
-                        <span className="font-medium text-green-600">
+                        <span className={`font-medium ${corPorSinal(saldoMostrar)}`}>
                           R$ {formatBR2.format(saldoMostrar)}
                         </span>
                       </div>
@@ -644,28 +655,6 @@ export default function Dashboard() {
                         </span>
                       </div>
                       
-                      {cofrinho.objetivo && (
-                        <div className="space-y-1">
-                          <div className="flex justify-between items-center">
-                            <span className="text-sm text-muted-foreground">Objetivo</span>
-                            <span className="text-sm font-medium">
-                              R$ {cofrinho.objetivo.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                            </span>
-                          </div>
-                          <div className="w-full bg-gray-200 rounded-full h-2">
-                            <div 
-                              className="h-2 rounded-full transition-all"
-                              style={{ 
-                                width: `${Math.min(progressoObjetivo, 100)}%`,
-                                backgroundColor: cofrinho.cor 
-                              }}
-                            />
-                          </div>
-                          <div className="text-xs text-muted-foreground text-center">
-                            {progressoObjetivo.toFixed(1)}% concluído
-                          </div>
-                        </div>
-                      )}
                     </div>
                   </CardContent>
                 </Card>
