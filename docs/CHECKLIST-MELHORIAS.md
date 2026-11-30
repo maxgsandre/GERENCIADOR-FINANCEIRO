@@ -151,20 +151,31 @@ e acerta — só a exibição ficou para trás.
 
 ## Fase 3 — Dados inconsistentes
 
-### 3.1 Parcelas órfãs do Financiamento Carro 🟡
+### 3.1 Parcelas órfãs do Financiamento Carro 🟡 — ✅ concluído
 
-- [ ] Inativar as parcelas 45/48 e 46/48 (competências 2027-08 e 2027-09).
+- [x] Inativar as parcelas 45/48 e 46/48 (competências 2027-08 e 2027-09).
+  **Não foram alteradas à mão:** o auto-heal corrigido faz isso sozinho na próxima
+  vez que a aba de Dívidas for aberta.
 
 A quitação antecipada inativou as parcelas 33 a 46, mas duas sobreviveram porque têm
 `debtId` diferente (`b1bf6e04…` em vez de `82016075…`). Vão reaparecer como cobrança de
 R$ 479,92 nesses dois meses.
 
-- [ ] Ajustar o auto-heal do [`DividasManager.tsx:122`](../src/components/DividasManager.tsx#L122)
+- [x] Ajustar o auto-heal do [`DividasManager.tsx:122`](../src/components/DividasManager.tsx#L122)
   para também agrupar por descrição + valor, e não só por `debtId`.
 
-### 3.2 Agrupamento com perda na aba Dívidas 🟡
+### 3.2 Agrupamento com perda na aba Dívidas 🟡 — ✅ concluído
 
-- [ ] Decidir o destino da deduplicação em `DividasManager` (a partir da linha 1756).
+- [x] Decidir o destino da deduplicação em `DividasManager`.
+
+**Decisão tomada:** o agrupamento por descrição e valor foi removido; o
+agrupamento por `debtId` continua. Dois documentos com o mesmo `debtId` na mesma
+competência são de fato a mesma parcela gravada duas vezes, e colapsá-los é
+correto. Já dois almoços de R$ 9,00 no mesmo mês são dois gastos reais — a regra
+antiga escondia um deles da tela sem deixar rastro.
+
+Efeito prático: os 8 lançamentos que estavam ocultos voltam a aparecer na aba de
+Dívidas, e ela passa a bater com o Dashboard e com a exportação nesses meses.
 
 A regra agrupa lançamentos com mesma descrição, mesmo valor e mesmo mês, mantendo só um.
 Dois almoços de R$ 9,00 no mesmo mês viram um. Foram encontrados 8 casos no histórico.
