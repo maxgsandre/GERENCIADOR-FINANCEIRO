@@ -14,6 +14,7 @@ import {
   writeBatch
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
+import { periodoDe } from '../utils/datas';
 import { User } from 'firebase/auth';
 import { Caixa, Transacao, GastoFixo, Divida, Cofrinho, Categoria, ReceitaPrevista, CartaoCredito, CompraCartao } from '../App';
 
@@ -1567,7 +1568,9 @@ const mirrorPurchaseToInvoices = async (
   preserved?: { preservedByN?: Map<number, any>; preservedByYM?: Map<string, any> }
 ) => {
   try {
-    const first = purchase.startMonth || (purchase.dataCompra ? `${new Date(purchase.dataCompra).getFullYear()}-${String(new Date(purchase.dataCompra).getMonth() + 1).padStart(2, '0')}` : undefined);
+    // periodoDe lê o texto direto: new Date aqui jogaria uma compra do dia 1
+    // para o mês anterior, deslocando toda a série de parcelas.
+    const first = purchase.startMonth || (purchase.dataCompra ? periodoDe(purchase.dataCompra) : undefined);
     if (!first) return;
     const parcelas = Math.max(1, purchase.parcelas || 1);
     const valorParcela = purchase.valorParcela || (purchase.valorTotal / parcelas);
