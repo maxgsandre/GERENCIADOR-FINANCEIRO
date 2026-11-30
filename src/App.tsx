@@ -15,7 +15,6 @@ import DividasManager from './components/DividasManager';
 import UserMenu from './components/UserMenu';
 import AuthWrapper from './components/Auth/AuthWrapper';
 import LoadingSpinner from './components/LoadingSpinner';
-import Logo from './components/Logo';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { Toaster } from './components/ui/sonner';
 import { ConfirmProvider } from './contexts/ConfirmContext';
@@ -297,7 +296,7 @@ function AppContent() {
       try {
         await (firebaseService as any).moveReceitasBetweenPeriods?.(currentUser.uid, '2025-09', '2025-10');
         localStorage.setItem(flag, '1');
-      } catch (e) {
+      } catch (_e) {
         // silencioso
       }
     })();
@@ -539,10 +538,13 @@ function AppContent() {
     deleteCategoria,
     saveReceitaPrevista,
     deleteReceitaPrevista,
-    saveCartao: async (card: CartaoCredito) => { if (currentUser) await (firebaseService as any).saveCreditCard(currentUser.uid, card); },
-    deleteCartao: async (cardId: string) => { if (currentUser) await (firebaseService as any).deleteCreditCard(currentUser.uid, cardId); },
-    saveCompraCartao: async (purchase: CompraCartao) => { if (currentUser) await (firebaseService as any).saveCreditCardPurchase(currentUser.uid, purchase); },
-    deleteCompraCartao: async (purchaseId: string, opts?: any) => { if (currentUser) await (firebaseService as any).deleteCreditCardPurchase(currentUser.uid, purchaseId, opts); },
+    // As versões nomeadas acima também atualizam comprasCartao na hora, em vez
+    // de esperar o listener do Firestore voltar. As cópias embutidas que viviam
+    // aqui faziam só a gravação, e a lista demorava a refletir a mudança.
+    saveCartao,
+    deleteCartao,
+    saveCompraCartao,
+    deleteCompraCartao,
   };
 
   // Mostrar loading enquanto carrega
@@ -589,7 +591,6 @@ function AppContent() {
     } catch {}
     setIsSheetOpen(false);
   };
-  const goToTab = (key: string) => handleTabChange(key);
 
   // Layout Mobile
   if (isMobile) {
