@@ -131,18 +131,21 @@ e rótulo próprio no botão ("Excluir", "Arquivar") em vez de um "Confirmar" ge
 **Validação:** com a correção revertida, os três testes falham; com ela aplicada,
 passam. O seed ganhou um cartão sem compras só para exercitar esse fluxo.
 
-### 2.2 Data exibida um dia antes 🟡
+### 2.2 Data exibida um dia antes 🟡 — ✅ concluído
 
-- [ ] Corrigir [`CaixasManager.tsx:1177`](../src/components/CaixasManager.tsx#L1177).
+- [x] Corrigir [`CaixasManager.tsx:1177`](../src/components/CaixasManager.tsx#L1177).
 
 `new Date('2026-09-05')` é interpretado como meia-noite **UTC**; no fuso de Brasília
 isso exibe `04/09/2026`. A ordenação no mesmo arquivo (linha 802) já usa `+ 'T00:00:00'`
 e acerta — só a exibição ficou para trás.
 
-- [ ] Revisar o mesmo padrão em [`monthlyCalculations.ts:45`](../src/utils/monthlyCalculations.ts#L45).
+- [x] Revisar o mesmo padrão em [`monthlyCalculations.ts:45`](../src/utils/monthlyCalculations.ts#L45).
   Atinge apenas o caminho legado (dívidas sem `periodo`), hoje sem ocorrências nos dados,
   mas é uma armadilha latente.
-- [ ] Centralizar a conversão num helper único e cobrir com o teste da Fase 1.
+- [x] Centralizar a conversão num helper único (`src/utils/datas.ts`) e cobrir com testes.
+- [x] Corrigir mais dois pontos achados na varredura: a data da compra na aba de
+  Dívidas, e o mês inicial da série de parcelas em `firebaseService.ts`, que para
+  uma compra feita no dia 1 começava um mês antes.
 
 ---
 
@@ -221,23 +224,23 @@ for corrigido, essa chamada extra em `e2e/tests/dashboard.spec.ts` pode sair.
 
 ## Fase 6 — Dívida técnica
 
-### 6.1 Helpers de data duplicados 🔵
+### 6.1 Helpers de data duplicados 🔵 — ✅ concluído
 
-- [ ] Importar de `monthlyCalculations.ts` em vez de redefinir localmente.
+- [x] Importar de `monthlyCalculations.ts` em vez de redefinir localmente.
 
 `ymToIndex` está reescrito em 8 arquivos, `parseYM` em 6 e `nextYM` em 4, embora os três
 já sejam exportados. É a mesma classe de duplicação que fez o Dashboard divergir da aba
 de Dívidas.
 
-- [ ] `src/utils/cofrinhoCalculations.ts` (linhas 3-8) redefine os três.
-- [ ] `src/components/Dashboard.tsx:17` tem um `ymToIndex` órfão, sem uso.
+- [x] `src/utils/cofrinhoCalculations.ts` (linhas 3-8) redefine os três.
+- [x] `src/components/Dashboard.tsx:17` tem um `ymToIndex` órfão, sem uso.
 
 Há também uma **terceira** implementação de `getMonthlyDue`, local em
 [`DividasManager.tsx:1471`](../src/components/DividasManager.tsx#L1471), que devolve
 `valorParcela` para qualquer tipo — inclusive esporádicas, para as quais a versão
 compartilhada usa `valorTotal`.
 
-- [ ] Unificar com a versão de `monthlyCalculations.ts`.
+- [x] Unificar com a versão de `monthlyCalculations.ts`.
 
 Hoje as duas coincidem porque as 490 esporádicas do banco têm `valorParcela` igual a
 `valorTotal`. Basta um lançamento sem `valorParcela` para a aba de Dívidas divergir do
