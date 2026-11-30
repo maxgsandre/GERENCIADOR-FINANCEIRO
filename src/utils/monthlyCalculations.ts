@@ -4,8 +4,16 @@ import { parseYYYYMM, parseYYYYMMDDtoYM, ymToIndex } from './datas';
 // Reexportados por compatibilidade: a definição única vive em ./datas.
 export { parseYYYYMM, parseYYYYMMDDtoYM, ymToIndex };
 
+/**
+ * Uma dívida, ou uma compra de cartão já convertida em dívida por
+ * mapPurchasesAsDividas. A união com CompraCartao que havia aqui era enganosa:
+ * CompraCartao não tem `tipo` nem `dataVencimento`, e nenhum chamador passa uma
+ * compra crua — todos convertem antes.
+ */
+export type DividaOuCompra = Divida & { startMonth?: string };
+
 // Função para calcular valor devido no mês
-export const getMonthlyDue = (d: Divida | CompraCartao, selectedMonth: string): number => {
+export const getMonthlyDue = (d: DividaOuCompra, selectedMonth: string): number => {
   // Estrutura nova: um documento por competência. O período é a resposta final —
   // se não é o mês pedido, não há nada devido. Cair no fallback abaixo faria uma
   // parcela de 48 meses responder por todos os 48, e não só pelo seu mês.
@@ -44,7 +52,7 @@ export const getMonthlyDue = (d: Divida | CompraCartao, selectedMonth: string): 
 };
 
 // Função para calcular valor pago no mês (baseado em valorPago quando disponível, senão parcelasPagas)
-export const getMonthlyPaid = (d: Divida | CompraCartao, transacoes: any[], selectedMonth: string, _cartoes?: any[]): number => {
+export const getMonthlyPaid = (d: DividaOuCompra, transacoes: any[], selectedMonth: string, _cartoes?: any[]): number => {
   // Se tem valorPago, usar ele (prioridade para compras de cartão e dívidas com valorPago)
   const valorPagoTotal = (d as any).valorPago;
   const hasValorPago = valorPagoTotal !== undefined && valorPagoTotal !== null;
@@ -246,7 +254,7 @@ export const mapPurchasesAsDividas = (
 };
 
 // Função para calcular restante do mês de um item individual
-const getMonthlyRemaining = (d: Divida | CompraCartao, selectedMonth: string): number => {
+const getMonthlyRemaining = (d: DividaOuCompra, selectedMonth: string): number => {
   const valorDue = getMonthlyDue(d, selectedMonth);
   if (valorDue === 0) return 0;
   
