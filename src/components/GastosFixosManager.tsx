@@ -1,6 +1,6 @@
 import { useConfirm } from '../contexts/ConfirmContext';
 import { toast } from 'sonner';
-import React, { useContext, useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
@@ -11,8 +11,8 @@ import { Badge } from './ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table';
 import { Switch } from './ui/switch';
 import { Separator } from './ui/separator';
-import { Trash2, Plus, Edit, Calendar, AlertCircle, Tag, CheckCircle, Circle, DollarSign, Lock, Receipt, Copy, Loader2 } from 'lucide-react';
-import { FinanceiroContext, GastoFixo, Divida, Pagamento, Transacao, useFinanceiro } from '../App';
+import { Trash2, Plus, Edit, Calendar, AlertCircle, Tag, DollarSign, Lock, Receipt, Copy, Loader2 } from 'lucide-react';
+import { GastoFixo, Divida, Pagamento, Transacao, useFinanceiro } from '../App';
 import CategoriasManager from './CategoriasManager';
 import { useAuth } from '../contexts/AuthContext';
 

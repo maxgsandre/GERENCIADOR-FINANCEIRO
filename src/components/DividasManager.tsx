@@ -1,5 +1,5 @@
 import { useConfirm } from '../contexts/ConfirmContext';
-import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
@@ -10,11 +10,11 @@ import { Badge } from './ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table';
 import { Progress } from './ui/progress';
 import { Trash2, Plus, Edit, Calendar, CheckCircle, Circle, CreditCard, DollarSign, Wallet, Loader2, Archive } from 'lucide-react';
-import { FinanceiroContext, Divida, GastoFixo, CartaoCredito, CompraCartao, useFinanceiro } from '../App';
+import { Divida, CartaoCredito, CompraCartao, useFinanceiro } from '../App';
 import { calculateMonthlyTotals } from '../utils/monthlyCalculations';
 import { formatarDataBR } from '../utils/datas';
 import { deduplicarParcelas, parcelasParaInativar } from '../utils/quitacao';
-import { subscribeToCreditCardInvoiceItems, markCreditCardInvoiceItemsPaid, markCreditCardInvoiceItemsRefunded, CreditCardInvoiceItem } from '../services/firebaseService';
+import { subscribeToCreditCardInvoiceItems, markCreditCardInvoiceItemsRefunded, CreditCardInvoiceItem } from '../services/firebaseService';
 import { toast } from 'sonner';
 
 type DividaView = Divida & { dataVencimentoExibida?: string };

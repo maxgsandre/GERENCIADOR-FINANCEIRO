@@ -1,4 +1,4 @@
-import React, { useContext, useMemo, useState, useEffect, useRef } from 'react';
+import React, { useMemo, useState, useEffect, useRef } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
@@ -6,7 +6,7 @@ import { Label } from './ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from './ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table';
 import { Plus, CreditCard } from 'lucide-react';
-import { FinanceiroContext, CartaoCredito, CompraCartao, GastoFixo, useFinanceiro } from '../App';
+import { CartaoCredito, CompraCartao, useFinanceiro } from '../App';
 
 export default function CreditCardsManager() {
   const context = useFinanceiro();

@@ -1,13 +1,11 @@
-import { useConfirm } from '../contexts/ConfirmContext';
-import { toast } from 'sonner';
-import React, { useContext, useState } from 'react';
+import React, { useState } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from './ui/dialog';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
 import { Badge } from './ui/badge';
 import { Settings, Plus, Edit, Trash2, Tag } from 'lucide-react';
-import { FinanceiroContext, Categoria, useFinanceiro } from '../App';
+import { Categoria, useFinanceiro } from '../App';
 
 interface CategoriasManagerProps {
   onCategoriaSelect?: (categoria: string) => void;

@@ -1,6 +1,6 @@
 import { useConfirm } from '../contexts/ConfirmContext';
 import { toast } from 'sonner';
-import React, { useContext, useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
@@ -9,10 +9,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from './ui/dialog';
 import { Badge } from './ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table';
-import { Separator } from './ui/separator';
 import { Trash2, Plus, ArrowUp, ArrowDown, Filter, Tag, Edit, ArrowLeftRight, Search } from 'lucide-react';
 import { Switch } from './ui/switch';
-import { FinanceiroContext, Transacao, useFinanceiro } from '../App';
+import { Transacao, useFinanceiro } from '../App';
 import CategoriasManager from './CategoriasManager';
 
 export default function TransacoesManager() {
