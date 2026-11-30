@@ -12,6 +12,7 @@ import { Separator } from './ui/separator';
 import { Progress } from './ui/progress';
 import { Trash2, Plus, Edit, Wallet, PiggyBank, CreditCard, TrendingUp, Target, Percent, DollarSign, CheckCircle, Circle, Calendar, Copy, Loader2 } from 'lucide-react';
 import { formatarDataBR } from '../utils/datas';
+import { corPorSinal } from '../utils/formato';
 import { FinanceiroContext, Caixa, Cofrinho, ReceitaPrevista } from '../App';
 import { useAuth } from '../contexts/AuthContext';
 import { auth } from '../lib/firebase';
@@ -931,7 +932,7 @@ export default function CaixasManager() {
           <CardDescription>Saldo final dos caixas no mês + cofrinhos</CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="text-3xl font-bold text-green-600">
+          <div className={`text-3xl font-bold ${corPorSinal(totalGeral)}`}>
             R$ {formatBR2.format(totalGeral)}
           </div>
         </CardContent>
