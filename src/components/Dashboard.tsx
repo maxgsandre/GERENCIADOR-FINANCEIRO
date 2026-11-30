@@ -19,13 +19,19 @@ export default function Dashboard() {
   const context = useContext(FinanceiroContext);
   if (!context) return null;
 
-  const { caixas, transacoes, gastosFixos, dividas, cofrinhos, cartoes, comprasCartao, receitasPrevistas } = context;
-
-  // Mês selecionado para exibição
-  const [selectedMonth, setSelectedMonth] = useState(() => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-  });
+  const {
+    caixas,
+    transacoes,
+    gastosFixos,
+    dividas,
+    cofrinhos,
+    cartoes,
+    comprasCartao,
+    receitasPrevistas,
+    // O mês vem do contexto: trocar aqui vale para todas as telas.
+    selectedMonth,
+    setSelectedMonth,
+  } = context;
 
   // Formatter consistente para 2 casas decimais em pt-BR
   const formatBR2 = new Intl.NumberFormat('pt-BR', {
