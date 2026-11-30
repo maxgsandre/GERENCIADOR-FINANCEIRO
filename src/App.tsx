@@ -242,7 +242,6 @@ function AppContent() {
     }
   });
   const [isSheetOpen, setIsSheetOpen] = useState(false);
-  const { theme, resolvedTheme } = useTheme();
   const isMobile = useIsMobile();
   const { currentUser, loading } = useAuth();
   

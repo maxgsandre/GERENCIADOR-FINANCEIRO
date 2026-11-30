@@ -443,7 +443,7 @@ export default function DividasManager() {
         parcelas: purchase.parcelas,
       });
       setComprasCartao((prev: CompraCartao[]) => prev.filter(p => p.id !== purchase.id));
-    } catch (e) {
+    } catch (_e) {
       toast.error('Não foi possível excluir a compra.');
     }
   };
@@ -473,7 +473,7 @@ export default function DividasManager() {
       setIsEditCardDialogOpen(false);
       setEditingCard(null);
       setCardName(''); setCardLimit('');
-    } catch (e) {
+    } catch (_e) {
       toast.error('Não foi possível salvar o cartão.');
     }
     setIsSubmittingEditCard(false);
@@ -578,7 +578,7 @@ export default function DividasManager() {
         await removerTransacoesPagamentoDividaMes(divida); // remove transação de pgto do mês atual
         setDividas((prev) => prev.filter((d) => d.debtId !== baseId && d.id !== baseId && !d.id?.startsWith(`${baseId}-`)));
       }
-    } catch (e) {
+    } catch (_e) {
       toast.error('Não foi possível excluir a dívida.');
     }
   };
@@ -600,7 +600,7 @@ export default function DividasManager() {
           parcelas: compra.parcelas,
         });
         setComprasCartao((prev: CompraCartao[]) => prev.filter(p => p.id !== purchaseId));
-      } catch (e) {
+      } catch (_e) {
         toast.error('Não foi possível excluir a compra do cartão.');
       }
       return;

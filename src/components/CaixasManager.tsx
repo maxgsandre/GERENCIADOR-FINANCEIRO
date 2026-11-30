@@ -42,7 +42,6 @@ export default function CaixasManager() {
     cofrinhos, 
     setCofrinhos, 
     receitasPrevistas, 
-    setReceitasPrevistas, 
     saveReceitaPrevista, 
     deleteReceitaPrevista,
     saveCaixa,
@@ -462,7 +461,7 @@ export default function CaixasManager() {
             
             await saveReceitaPrevista(receitaMigrada);
           }
-        } catch (error) {
+        } catch (_error) {
           console.error('Erro ao migrar receita');
         }
       });
@@ -627,7 +626,7 @@ export default function CaixasManager() {
       if (!receita) return;
 
       // Criar objeto sem o campo caixaId (remover ao invés de undefined)
-      const { caixaId, ...receitaSemCaixa } = receita;
+      const { caixaId: _caixaId, ...receitaSemCaixa } = receita;
       const receitaAtualizada: ReceitaPrevista = {
         ...receitaSemCaixa,
         recebido: false,
@@ -725,7 +724,7 @@ export default function CaixasManager() {
           const svc = await import('../services/firebaseService');
           (svc as any).replicateReceitasIfNeeded && currentUser?.uid && await (svc as any).replicateReceitasIfNeeded(currentUser.uid, selectedMonth);
         }
-      } catch (e) {
+      } catch (_e) {
         // silencioso
       } finally {
         setLastCheckedMonth(selectedMonth);

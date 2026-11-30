@@ -522,7 +522,7 @@ export const saveDivida = async (userId: string, divida: Divida) => {
             parcelasParaDeletar.set(`${periodo}/${docId}`, { periodo, docId });
           }
         });
-      } catch (err) {
+      } catch (_err) {
         // Ignorar erros (período pode não existir)
       }
     });
@@ -885,11 +885,11 @@ const migrateReceitaToSubcollection = async (userId: string, receita: ReceitaPre
     for (const idParaDeletar of idsParaDeletar) {
       try {
         await deleteDoc(doc(db, 'users', userId, 'receitasPrevistas', idParaDeletar));
-      } catch (e) {
+      } catch (_e) {
         // Ignorar erro se já não existir
       }
     }
-  } catch (error) {
+  } catch (_error) {
     console.error('Erro ao migrar receita');
   }
 };

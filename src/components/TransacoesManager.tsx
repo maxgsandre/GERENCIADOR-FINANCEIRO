@@ -18,7 +18,7 @@ export default function TransacoesManager() {
   const confirm = useConfirm();
   const context = useFinanceiro();
 
-  const { caixas, setCaixas, transacoes, setTransacoes, categorias, setCategorias, saveCaixa, saveTransacao, deleteTransacao, saveCategoria, selectedCaixaId, setSelectedCaixaId, dividas, setDividas, saveDivida, deleteDivida, comprasCartao, setComprasCartao, saveCompraCartao } = context;
+  const { caixas, transacoes, categorias, saveCaixa, saveTransacao, deleteTransacao, saveCategoria, selectedCaixaId, setSelectedCaixaId, dividas, setDividas, saveDivida, deleteDivida, comprasCartao, setComprasCartao, saveCompraCartao } = context;
   
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);

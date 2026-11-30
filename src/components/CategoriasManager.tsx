@@ -14,7 +14,7 @@ interface CategoriasManagerProps {
 export default function CategoriasManager({ onCategoriaSelect }: CategoriasManagerProps) {
   const context = useFinanceiro();
 
-  const { categorias, setCategorias, saveCategoria, deleteCategoria } = context;
+  const { categorias, saveCategoria, deleteCategoria } = context;
   
   const [isMainDialogOpen, setIsMainDialogOpen] = useState(false);
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
