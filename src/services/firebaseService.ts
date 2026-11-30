@@ -395,60 +395,6 @@ export const migrateAllGastosFlatToPeriod = async (userId: string, targetPeriod:
 // Cada parcela vai para o mês do seu vencimento
 // =======================
 
-// Migrar dívida antiga (flat) para subcoleção por período
-const migrateDividaToSubcollection = async (userId: string, divida: Divida) => {
-  try {
-    const dataVenc = new Date(divida.dataVencimento + 'T00:00:00');
-    if (isNaN(dataVenc.getTime())) return;
-    
-    // Para dívidas parceladas, cada parcela vai para o mês correspondente
-    if (divida.tipo === 'parcelada' && divida.parcelas > 1) {
-      const parcelas = divida.parcelas || 1;
-      const valorParcela = divida.valorParcela || (divida.valorTotal / parcelas);
-      const jobs: Promise<void>[] = [];
-      
-      // Para dívidas distribuídas, manter parcelasPagas com o TOTAL de parcelas pagas (não apenas 1 ou 0)
-      const totalParcelasPagas = divida.parcelasPagas || 0;
-      
-      for (let i = 0; i < parcelas; i++) {
-        // Criar data da parcela adicionando i meses
-        const dataParcela = new Date(dataVenc);
-        dataParcela.setMonth(dataParcela.getMonth() + i);
-        // getMonth() retorna 0-11, então adicionamos 1 para obter 1-12
-        const periodo = `${dataParcela.getFullYear()}-${String(dataParcela.getMonth() + 1).padStart(2, '0')}`;
-        const parcelaId = `${divida.id}-${i + 1}`;
-        const parcelaPaga = i < totalParcelasPagas;
-        
-        const item = {
-          ...divida,
-          id: parcelaId,
-          parcelaIndex: i + 1,
-          parcelaTotal: parcelas,
-          valorTotal: valorParcela, // valor desta parcela
-          valorPago: parcelaPaga ? valorParcela : 0,
-          parcelasPagas: totalParcelasPagas, // Manter o TOTAL de parcelas pagas em todas as parcelas
-          dataVencimento: dataParcela.toISOString().split('T')[0],
-          periodo,
-        } as any;
-        
-        Object.keys(item).forEach((k) => { if (item[k] === undefined) delete item[k]; });
-        jobs.push(setDoc(doc(db, 'users', userId, 'dividas', periodo, 'itens', parcelaId), item));
-      }
-      
-      if (jobs.length) await Promise.all(jobs);
-    } else {
-      // Dívida à vista ou total
-      const periodo = `${dataVenc.getFullYear()}-${String(dataVenc.getMonth() + 1).padStart(2, '0')}`;
-      const migrado: any = { ...divida, periodo };
-      Object.keys(migrado).forEach((k) => { if (migrado[k] === undefined) delete migrado[k]; });
-      await setDoc(doc(db, 'users', userId, 'dividas', periodo, 'itens', migrado.id), migrado);
-    }
-    
-    // Apagar doc antigo
-    try { await deleteDoc(doc(db, 'users', userId, 'dividas', divida.id)); } catch {}
-  } catch {}
-};
-
 export const saveDivida = async (userId: string, divida: Divida) => {
   const dataVenc = new Date(divida.dataVencimento + 'T00:00:00');
   if (isNaN(dataVenc.getTime())) throw new Error('Data de vencimento inválida');
@@ -761,31 +707,6 @@ export const subscribeToDividas = (userId: string, callback: (dividas: Divida[])
   // Ignorar documentos que são pastas de período (formato YYYY-MM)
   // DESABILITADO TEMPORARIAMENTE para evitar conflitos com saveDivida
   // A migração deve ser manual ou controlada de outra forma
-  /*
-  const oldQ = query(collection(db, 'users', userId, 'dividas'));
-  const oldUnsub = onSnapshot(oldQ, async (snapshot) => {
-    const jobs: Promise<void>[] = [];
-    snapshot.forEach((d) => {
-      const data = d.data() as any;
-      const docId = d.id;
-      
-      // Ignorar documentos que são pastas de período (formato YYYY-MM)
-      if (/^\d{4}-\d{2}$/.test(docId)) {
-        return; // É uma pasta de período, não uma dívida
-      }
-      
-      // Heurística mais rigorosa: documentos antigos têm campos como descricao, valorTotal, parcelas
-      // E NÃO têm período E NÃO têm parcelaIndex (indicando estrutura realmente antiga)
-      // Se tiver parcelaIndex, já foi migrado ou está na estrutura nova
-      if (data && data.descricao && data.valorTotal != null && !data.periodo && !data.parcelaIndex) {
-        const divida: Divida = { id: d.id, ...data } as any;
-        jobs.push(migrateDividaToSubcollection(userId, divida));
-      }
-    });
-    if (jobs.length) await Promise.all(jobs).catch(() => {});
-  });
-  unsubscribers.push(oldUnsub);
-  */
   
   return () => unsubscribers.forEach((u) => u());
 };
