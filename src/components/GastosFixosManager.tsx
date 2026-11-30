@@ -305,10 +305,8 @@ export default function GastosFixosManager() {
   }, [isPagamentoOpen, modoPagamento, gastoSelecionado]);
 
   // Mês selecionado para exibição (filtrar parcelas geradas por mês)
-  const [selectedMonth, setSelectedMonth] = useState(() => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-  });
+  // O mês vem do contexto, compartilhado com as outras telas.
+  const { selectedMonth, setSelectedMonth } = context;
 
   const isSaldoInsuficiente = (): boolean => {
     if (!(modoPagamento === 'pay' && caixaSelecionado && gastoSelecionado)) return false;
