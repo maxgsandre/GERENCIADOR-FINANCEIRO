@@ -1,19 +1,8 @@
 import { Divida, CompraCartao, CartaoCredito } from '../App';
+import { parseYYYYMM, parseYYYYMMDDtoYM, ymToIndex } from './datas';
 
-// Função para converter YYYY-MM para objeto {y, m}
-export const parseYYYYMM = (s: string) => {
-  const [y, m] = s.split('-').slice(0, 2).map(Number);
-  return { y, m };
-};
-
-// Função para converter YYYY-MM-DD para objeto {y, m}
-export const parseYYYYMMDDtoYM = (s: string) => {
-  const [y, m] = s.split('-').slice(0, 2).map(Number);
-  return { y, m };
-};
-
-// Função para calcular índice de mês
-export const ymToIndex = (year: number, month1to12: number) => year * 12 + (month1to12 - 1);
+// Reexportados por compatibilidade: a definição única vive em ./datas.
+export { parseYYYYMM, parseYYYYMMDDtoYM, ymToIndex };
 
 // Função para calcular valor devido no mês
 export const getMonthlyDue = (d: Divida | CompraCartao, selectedMonth: string): number => {
@@ -43,11 +32,11 @@ export const getMonthlyDue = (d: Divida | CompraCartao, selectedMonth: string): 
     return Math.max(0, valor);
   }
   
-  // Para dívidas não parceladas, verificar se vence no mês selecionado
-  const dataVencimento = new Date(d.dataVencimento);
+  // Para dívidas não parceladas, verificar se vence no mês selecionado.
+  // Lê a competência do próprio texto: construir um Date aqui jogaria uma
+  // dívida do dia 1 para o mês anterior.
+  const { y: anoVencimento, m: mesVencimento } = parseYYYYMMDDtoYM(d.dataVencimento);
   const [anoSelecionado, mesSelecionado] = selectedMonth.split('-').map(Number);
-  const mesVencimento = dataVencimento.getMonth() + 1;
-  const anoVencimento = dataVencimento.getFullYear();
   if (mesVencimento === mesSelecionado && anoVencimento === anoSelecionado) {
     return d.valorTotal;
   }
