@@ -12,6 +12,7 @@ import { Progress } from './ui/progress';
 import { Trash2, Plus, Edit, Calendar, CheckCircle, Circle, CreditCard, DollarSign, Wallet, Loader2, Archive } from 'lucide-react';
 import { FinanceiroContext, Divida, GastoFixo, CartaoCredito, CompraCartao } from '../App';
 import { calculateMonthlyTotals } from '../utils/monthlyCalculations';
+import { formatarDataBR } from '../utils/datas';
 import { subscribeToCreditCardInvoiceItems, markCreditCardInvoiceItemsPaid, markCreditCardInvoiceItemsRefunded, CreditCardInvoiceItem } from '../services/firebaseService';
 import { toast } from 'sonner';
 
@@ -2774,7 +2775,7 @@ export default function DividasManager() {
                                         {(() => {
                                           const dc = (it as any).dataCompra || compra?.dataCompra;
                                           if (!dc) return '-';
-                                          try { return new Date(dc).toLocaleDateString('pt-BR'); } catch { return dc; }
+                                          return formatarDataBR(dc) || dc;
                                         })()}
                                       </div>
                                     </td>
