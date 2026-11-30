@@ -32,7 +32,7 @@ try {
     connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
     connectFirestoreEmulator(db, '127.0.0.1', 8080);
   }
-} catch (error) {
+} catch (_error) {
   // Silenciar detalhes para evitar exposição de dados sensíveis
   console.log('Firebase emulators connection skipped');
 }

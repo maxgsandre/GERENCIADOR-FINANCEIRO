@@ -44,7 +44,7 @@ export const getMonthlyDue = (d: Divida | CompraCartao, selectedMonth: string): 
 };
 
 // Função para calcular valor pago no mês (baseado em valorPago quando disponível, senão parcelasPagas)
-export const getMonthlyPaid = (d: Divida | CompraCartao, transacoes: any[], selectedMonth: string, cartoes?: any[]): number => {
+export const getMonthlyPaid = (d: Divida | CompraCartao, transacoes: any[], selectedMonth: string, _cartoes?: any[]): number => {
   // Se tem valorPago, usar ele (prioridade para compras de cartão e dívidas com valorPago)
   const valorPagoTotal = (d as any).valorPago;
   const hasValorPago = valorPagoTotal !== undefined && valorPagoTotal !== null;

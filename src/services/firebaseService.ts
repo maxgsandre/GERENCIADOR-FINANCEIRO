@@ -5,11 +5,8 @@ import {
   getDoc, 
   getDocs,
   onSnapshot, 
-  updateDoc,
   deleteDoc,
   query,
-  where,
-  orderBy,
   Timestamp,
   writeBatch
 } from 'firebase/firestore';
