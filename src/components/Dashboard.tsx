@@ -13,8 +13,6 @@ import {
   computeCdiRendimentoMensal,
 } from '../utils/cofrinhoCalculations';
 
-// Função auxiliar para calcular índice de mês
-const ymToIndex = (year: number, month1to12: number) => year * 12 + (month1to12 - 1);
 
 export default function Dashboard() {
   const context = useContext(FinanceiroContext);
