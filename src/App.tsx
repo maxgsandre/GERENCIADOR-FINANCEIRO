@@ -201,6 +201,22 @@ export interface FinanceiroContextType {
 
 export const FinanceiroContext = React.createContext<FinanceiroContextType | null>(null);
 
+/**
+ * Acesso ao contexto financeiro.
+ *
+ * Lança quando usado fora do provider, em vez de devolver null. Isso permite
+ * que os componentes chamem os próprios hooks sem um `if (!context) return null`
+ * antes — um retorno condicional ali muda a ordem dos hooks entre renderizações,
+ * que é justamente o que as regras de hooks do React proíbem.
+ */
+export const useFinanceiro = (): FinanceiroContextType => {
+  const context = React.useContext(FinanceiroContext);
+  if (!context) {
+    throw new Error('useFinanceiro precisa estar dentro de FinanceiroContext.Provider');
+  }
+  return context;
+};
+
 const menuItems = [
   { icon: Home, label: 'Dashboard', key: 'dashboard' },
   { icon: Wallet, label: 'Caixas', key: 'caixas' },
