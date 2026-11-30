@@ -12,13 +12,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { Separator } from './ui/separator';
 import { Trash2, Plus, ArrowUp, ArrowDown, Filter, Tag, Edit, ArrowLeftRight, Search } from 'lucide-react';
 import { Switch } from './ui/switch';
-import { FinanceiroContext, Transacao } from '../App';
+import { FinanceiroContext, Transacao, useFinanceiro } from '../App';
 import CategoriasManager from './CategoriasManager';
 
 export default function TransacoesManager() {
   const confirm = useConfirm();
-  const context = useContext(FinanceiroContext);
-  if (!context) return null;
+  const context = useFinanceiro();
 
   const { caixas, setCaixas, transacoes, setTransacoes, categorias, setCategorias, saveCaixa, saveTransacao, deleteTransacao, saveCategoria, selectedCaixaId, setSelectedCaixaId, dividas, setDividas, saveDivida, deleteDivida, comprasCartao, setComprasCartao, saveCompraCartao } = context;
   
