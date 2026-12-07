@@ -138,3 +138,20 @@ describe('calcularResumoDoMes — quitacao antecipada', () => {
     expect(outubro.gastosFixos.total).toBe(0);
   });
 });
+
+describe('calcularResumoDoMes — caixa arquivado', () => {
+  const arquivada = {
+    ...dados,
+    caixas: [caixas[0], { ...caixas[1], arquivado: true, arquivadoDesdeMes: OUTUBRO }] as Caixa[],
+  };
+
+  it('antes do arquivamento o caixa continua no total', () => {
+    expect(calcularResumoDoMes(arquivada, MES).caixas.map((c) => c.id)).toEqual(['caixa-corrente', 'caixa-carteira']);
+  });
+
+  it('do mes do arquivamento em diante sai da lista e do Total em Caixas', () => {
+    const outubro = calcularResumoDoMes(arquivada, OUTUBRO);
+    expect(outubro.caixas.map((c) => c.id)).toEqual(['caixa-corrente']);
+    expect(outubro.totalEmCaixas).toBe(6799.5 - 150);
+  });
+});
