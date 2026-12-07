@@ -55,3 +55,6 @@ firestore-debug.log
 database-debug.log
 ui-debug.log
 pubsub-debug.log
+
+# Chaves de conta de servico do Firebase (acesso de administrador). Nunca versionar.
+/.secrets/
