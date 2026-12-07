@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   formatarDataBR,
   formatarYM,
+  hojeEmBrasilia,
+  horaEmBrasilia,
   parseDataLocal,
   parseYYYYMM,
   parseYYYYMMDDtoYM,
@@ -102,5 +104,36 @@ describe('aritmetica de competencia', () => {
   it('formatarYM monta a competencia com dois digitos', () => {
     expect(formatarYM(2026, 9)).toBe('2026-09');
     expect(formatarYM(2026, 12)).toBe('2026-12');
+  });
+});
+
+describe('hojeEmBrasilia', () => {
+  it('a noite continua sendo hoje, e nao amanha como em UTC', () => {
+    // 30/11 22:30 em Brasilia = 01/12 01:30 UTC.
+    const noite = new Date('2026-12-01T01:30:00Z');
+    expect(noite.toISOString().slice(0, 10)).toBe('2026-12-01');
+    expect(hojeEmBrasilia(noite)).toBe('2026-11-30');
+  });
+
+  it('no ultimo dia do mes nao vira o mes seguinte', () => {
+    const ultimaHora = new Date('2027-01-01T02:59:00Z'); // 31/12 23:59
+    expect(hojeEmBrasilia(ultimaHora)).toBe('2026-12-31');
+  });
+
+  it('a meia-noite de Brasilia ja e o dia seguinte', () => {
+    expect(hojeEmBrasilia(new Date('2026-12-01T03:00:00Z'))).toBe('2026-12-01');
+  });
+
+  it('nao depende do fuso da maquina', () => {
+    // O resultado sai do Intl com fuso explicito, nao do TZ do processo.
+    const instante = new Date('2026-06-15T12:00:00Z');
+    expect(hojeEmBrasilia(instante)).toBe('2026-06-15');
+  });
+});
+
+describe('horaEmBrasilia', () => {
+  it('formata HH:MM em 24h no fuso de Brasilia', () => {
+    expect(horaEmBrasilia(new Date('2026-12-01T01:30:00Z'))).toBe('22:30');
+    expect(horaEmBrasilia(new Date('2026-12-01T03:05:00Z'))).toBe('00:05');
   });
 });
