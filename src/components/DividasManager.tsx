@@ -2564,8 +2564,12 @@ export default function DividasManager() {
               const totalMes = itensDoMes.reduce((s, it) => s + (it.valor || 0), 0);
               const totalPendente = itensDoMes.filter((it) => !it.pago).reduce((s, it) => s + (it.valor || 0), 0);
               const statusCartao = getStatusCartao(c.id);
+              // Desde jun/2026 o pagamento da fatura não marca os itens: a fatura
+              // quitada no mês vale para todas as compras dela.
+              const faturaQuitada = totalMes > 0 && cardInvoiceTotalPaidForSelectedMonth(c.id) >= totalMes;
+              const itemPago = (it: { pago?: boolean }) => !!it.pago || faturaQuitada;
               return (
-                <div key={c.id} className="border rounded p-3">
+                <div key={c.id} className="border rounded p-3 min-w-0">
                   <div className="flex flex-col gap-2 md:gap-1">
                     {/* Linha principal: Nome + Fatura + Status */}
                     <div className="flex items-center justify-between gap-4 flex-wrap">
@@ -2576,19 +2580,19 @@ export default function DividasManager() {
                           <span className="text-xs rounded bg-muted px-1.5 py-0.5 text-muted-foreground">Arquivado</span>
                         )}
                       </div>
-                      <div className="flex items-center gap-3 text-sm whitespace-nowrap">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm min-w-0">
                         <span>
                           Fatura do mês:{' '}
-                          <span className="font-medium">
+                          <span className="font-medium whitespace-nowrap">
                             R$ {totalMes.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                           </span>
                           {cardInvoiceTotalPaidForSelectedMonth(c.id) > 0 && (
-                            <span className="text-muted-foreground ml-1">
+                            <span className="text-muted-foreground ml-1 whitespace-nowrap">
                               (Valor Pago: R$ {cardInvoiceTotalPaidForSelectedMonth(c.id).toLocaleString('pt-BR', { minimumFractionDigits: 2 })})
                             </span>
                           )}
                         </span>
-                        <span className={`${statusCartao.cor} font-medium`}>{statusCartao.status}</span>
+                        <span className={`${statusCartao.cor} font-medium whitespace-nowrap`}>{statusCartao.status}</span>
                       </div>
                       <div className="flex items-center gap-1 flex-shrink-0 whitespace-nowrap">
                         <button 
@@ -2648,7 +2652,7 @@ export default function DividasManager() {
                     {expandedCardId === c.id ? 'Ocultar compras' : 'Ver compras'}
                   </button>
                   {expandedCardId === c.id && (
-                    <div className="mt-3 space-y-2">
+                    <div className="hidden md:block mt-3 space-y-2">
                       {itensDoMes.length === 0 ? (
                         <div className="text-muted-foreground text-sm text-center py-4">
                           <CreditCard className="h-8 w-8 mx-auto mb-2 opacity-50" />
@@ -2713,7 +2717,7 @@ export default function DividasManager() {
                                       R$ {(valorTotal || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                                     </td>
                                     <td className="py-3">
-                                      <span className={`font-medium ${it.pago ? 'text-green-600' : 'text-red-600'}`}>
+                                      <span className={`font-medium ${itemPago(it) ? 'text-green-600' : 'text-red-600'}`}>
                                         R$ {restante.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                                       </span>
                                     </td>
@@ -2759,14 +2763,19 @@ export default function DividasManager() {
                   )}
 
                   {/* Visualização em cards para mobile (modelo mensal) */}
-                  <div className="md:hidden space-y-3">
+                  {expandedCardId === c.id && (
+                  <div className="md:hidden mt-3 space-y-3">
+                    {itensDoMes.length === 0 && (
+                      <p className="text-muted-foreground text-sm text-center py-4">Sem compras registradas</p>
+                    )}
                     {itensDoMes
+                      .slice()
                       .sort((a, b) => (a.parcela || 0) - (b.parcela || 0))
                       .map((it) => (
                         <div key={it.id} className="border rounded-lg p-4 bg-card">
-                          <div className="flex justify-between items-start mb-2">
-                            <h3 className="text-lg font-bold">{it.descricao}</h3>
-                            <span className="text-lg font-bold">
+                          <div className="flex justify-between items-start gap-3 mb-2">
+                            <h3 className="text-lg font-bold min-w-0 break-words">{it.descricao}</h3>
+                            <span className="text-lg font-bold whitespace-nowrap">
                               R$ {(it.valor || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                             </span>
                           </div>
@@ -2776,13 +2785,14 @@ export default function DividasManager() {
                             </Badge>
                           </div>
                           <div className="flex justify-between items-center">
-                            <span className={`text-sm font-medium ${it.pago ? 'text-green-600' : 'text-red-600'}`}>
-                              {it.pago ? '✓ Pago' : '⏳ Pendente'}
+                            <span className={`text-sm font-medium ${itemPago(it) ? 'text-green-600' : 'text-red-600'}`}>
+                              {itemPago(it) ? '✓ Pago' : '⏳ Pendente'}
                             </span>
                           </div>
                         </div>
                       ))}
                   </div>
+                  )}
                 </div>
               );
             })}
