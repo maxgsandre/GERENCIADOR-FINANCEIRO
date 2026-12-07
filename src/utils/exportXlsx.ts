@@ -1,6 +1,7 @@
 import { utils as XLSXUtils, writeFile as xlsxWriteFile, WorkBook, WorkSheet } from 'xlsx-js-style';
 import { Caixa, Transacao, Divida, ReceitaPrevista, CompraCartao, CartaoCredito, GastoFixo, Cofrinho } from '../App';
 import { getDividasDoMes, getMonthlyDue, parseYYYYMM, ymToIndex } from './monthlyCalculations';
+import { caixasDoMes } from './caixasArquivados';
 import {
   caixaSaldoNoMes,
   initialForMonth,
@@ -420,7 +421,9 @@ export function buildWorkbook(payload: ExportPayload) {
   const totalReceitasMes = receitasMes.reduce((s, r) => s + r.valor, 0);
   const totalGastosMes = totalGastosFixosMes + totalParceladas + totalCartaoMes + totalEsporadicas;
 
-  const totalEmCaixas = caixas.reduce((s, c) => s + caixaSaldoNoMes(c, month, transacoes), 0);
+  // Caixas arquivados ficam de fora do mês em que foram arquivados em diante.
+  const caixasVisiveis = caixasDoMes(caixas, month, transacoes);
+  const totalEmCaixas = caixasVisiveis.reduce((s, c) => s + caixaSaldoNoMes(c, month, transacoes), 0);
   const totalInvestido = cofrinhos.reduce((s, c) => s + cofrinhoSaldo(c), 0);
   const rendimentoAcumulado = cofrinhos.reduce((s, c) => s + cofrinhoRendimentoAcumulado(c), 0);
 
@@ -536,7 +539,7 @@ export function buildWorkbook(payload: ExportPayload) {
       },
       { label: 'Saldo final', width: 16, type: 'money', total: true, value: c => caixaSaldoNoMes(c, month, transacoes) },
     ],
-    rows: caixas,
+    rows: caixasVisiveis,
     emptyMessage: 'Nenhum caixa cadastrado.',
   });
 
