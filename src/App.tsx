@@ -28,6 +28,10 @@ export interface Caixa {
   tipo: 'conta_corrente' | 'poupanca' | 'carteira' | 'investimento';
   // Valor inicial por mês (YYYY-MM -> valor inicial). Usado para calcular saldo final do mês.
   initialByMonth?: Record<string, number>;
+  /** Arquivado: some das listas a partir de `arquivadoDesdeMes`; o histórico fica. */
+  arquivado?: boolean;
+  /** 'YYYY-MM' a partir do qual o caixa arquivado deixa de aparecer. */
+  arquivadoDesdeMes?: string;
 }
 
 export interface Transacao {

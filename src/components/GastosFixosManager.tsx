@@ -15,6 +15,7 @@ import { Trash2, Plus, Edit, Calendar, AlertCircle, Tag, DollarSign, Lock, Recei
 import { GastoFixo, Divida, Pagamento, Transacao, useFinanceiro } from '../App';
 import CategoriasManager from './CategoriasManager';
 import { useAuth } from '../contexts/AuthContext';
+import { caixasParaLancar, primeiroCaixaAtivoId } from '../utils/caixasArquivados';
 
 /** Mesmo id pode existir em vários meses (replicação). Usar id + período em atualizações otimistas. */
 function periodoGasto(g: GastoFixo, fallbackMes: string) {
@@ -608,7 +609,7 @@ export default function GastosFixosManager() {
       }
     }
     
-    setCaixaPagamento(caixas && caixas.length > 0 ? caixas[0].id : null);
+    setCaixaPagamento(primeiroCaixaAtivoId(caixas));
     setDataPagamento(new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }).split('/').reverse().join('-'));
     setHoraPagamento(new Date().toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }));
     setDescricaoPagamento('');
@@ -881,7 +882,7 @@ export default function GastosFixosManager() {
         };
         
         setGastoSelecionado(gastoConsolidado);
-        setCaixaPagamento(caixas && caixas.length > 0 ? caixas[0].id : null);
+        setCaixaPagamento(primeiroCaixaAtivoId(caixas));
         setModoPagamento('pay');
         setValorPagamentoInput(Number(totalValor).toFixed(2).replace('.', ','));
         setIsPagamentoOpen(true);
@@ -899,7 +900,7 @@ export default function GastosFixosManager() {
         };
         
         setGastoSelecionado(gastoConsolidado);
-        setCaixaPagamento(caixas && caixas.length > 0 ? caixas[0].id : null);
+        setCaixaPagamento(primeiroCaixaAtivoId(caixas));
         setModoPagamento('refund');
         setIsPagamentoOpen(true);
         return;
@@ -915,7 +916,7 @@ export default function GastosFixosManager() {
     const isLinked = isLinkedDivida || isLinkedCartao;
     if (!gasto.pago && isLinked) {
       setGastoSelecionado(gasto);
-      setCaixaPagamento(caixas && caixas.length > 0 ? caixas[0].id : null);
+      setCaixaPagamento(primeiroCaixaAtivoId(caixas));
       setModoPagamento('pay');
       setValorPagamentoInput(Number(gasto.valor).toFixed(2).replace('.', ','));
       setIsPagamentoOpen(true);
@@ -924,7 +925,7 @@ export default function GastosFixosManager() {
     if (gasto.pago && isLinked) {
       if (!(await confirm('Desmarcar pagamento e estornar?'))) return;
       setGastoSelecionado(gasto);
-      setCaixaPagamento(caixas && caixas.length > 0 ? caixas[0].id : null);
+      setCaixaPagamento(primeiroCaixaAtivoId(caixas));
       setModoPagamento('refund');
       setIsPagamentoOpen(true);
       return;
@@ -1188,7 +1189,7 @@ export default function GastosFixosManager() {
               <div className="space-y-2">
                 <Label>Selecionar Caixa</Label>
                 <select className="w-full border rounded h-9 px-2 bg-background" value={caixaPagamento || ''} onChange={(e) => setCaixaPagamento(e.target.value)}>
-                  {caixas.map((c: any) => {
+                  {caixasParaLancar(caixas, caixaPagamento).map((c: any) => {
                     const saldo = saldoRealDoMes(c);
                     return (
                       <option key={c.id} value={c.id}>{c.nome} - R$ {saldo.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</option>
@@ -1324,7 +1325,7 @@ export default function GastosFixosManager() {
                   <SelectValue placeholder="Selecione o caixa" />
                 </SelectTrigger>
                 <SelectContent>
-                  {caixas?.map((caixa: any) => {
+                  {caixasParaLancar(caixas ?? [], caixaPagamento).map((caixa: any) => {
                     // Usar saldoRealDoMes que já calcula corretamente: initialByMonth propagado + transações do mês
                     const saldoFinalMes = saldoRealDoMes(caixa);
                     return (

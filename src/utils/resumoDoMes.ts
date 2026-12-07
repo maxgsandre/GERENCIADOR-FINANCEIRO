@@ -15,6 +15,7 @@ import type {
   ReceitaPrevista,
   Transacao,
 } from '../App';
+import { caixasDoMes } from './caixasArquivados';
 import { caixaSaldoNoMes, computeCdiSaldoLiquido } from './cofrinhoCalculations';
 import { parseDataLocal, periodoDe } from './datas';
 import { getDividasDoMes, getMonthlyDue, mapPurchasesAsDividas } from './monthlyCalculations';
@@ -68,7 +69,8 @@ export const calcularResumoDoMes = (dados: DadosFinanceiros, mes: string): Resum
     dados;
 
   // Soma sobre os valores brutos, como o Dashboard; arredonda só para exibir.
-  const saldosBrutos = caixas.map((c) => ({ id: c.id, nome: c.nome, saldo: caixaSaldoNoMes(c, mes, transacoes) }));
+  // Caixas arquivados ficam de fora a partir do mês do arquivamento.
+  const saldosBrutos = caixasDoMes(caixas, mes, transacoes).map((c) => ({ id: c.id, nome: c.nome, saldo: caixaSaldoNoMes(c, mes, transacoes) }));
   const totalEmCaixas = saldosBrutos.reduce((s, c) => s + c.saldo, 0);
   const saldos = saldosBrutos.map((c) => ({ ...c, saldo: arredondar(c.saldo) }));
 

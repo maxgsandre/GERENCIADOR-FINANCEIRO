@@ -9,8 +9,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from './ui/dialog';
 import { Badge } from './ui/badge';
 import { Separator } from './ui/separator';
-import { Trash2, Plus, Edit, Wallet, PiggyBank, TrendingUp, Percent, DollarSign, CheckCircle, Circle, Calendar, Copy, Loader2 } from 'lucide-react';
+import { Trash2, Plus, Edit, Wallet, PiggyBank, TrendingUp, Percent, DollarSign, CheckCircle, Circle, Calendar, Copy, Loader2, Archive, ArchiveRestore } from 'lucide-react';
 import { formatarDataBR } from '../utils/datas';
+import { arquivarCaixa, caixasArquivados, caixasDoMes, caixasParaLancar, primeiroCaixaAtivoId, reativarCaixa } from '../utils/caixasArquivados';
 import { corPorSinal } from '../utils/formato';
 import { Caixa, Cofrinho, ReceitaPrevista, useFinanceiro } from '../App';
 import { useAuth } from '../contexts/AuthContext';
@@ -336,6 +337,40 @@ export default function CaixasManager() {
       setCaixas(prev => prev.filter(c => c.id !== id));
   };
 
+  const nomeDoMes = (ym: string) => {
+    const [a, m] = ym.split('-').map(Number);
+    return new Date(a, m - 1, 1).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+  };
+
+  const handleArquivar = async (caixa: Caixa) => {
+    const confirmado = await confirm({
+      title: `Arquivar ${caixa.nome}?`,
+      message:
+        `A partir de ${nomeDoMes(selectedMonth)} o caixa some da lista, do Total em Caixas e das opções para lançar. ` +
+        'Os meses anteriores continuam mostrando o caixa e o extrato. Você pode reativar quando quiser.',
+      confirmText: 'Arquivar',
+    });
+    if (!confirmado) return;
+    try {
+      const atualizado = arquivarCaixa(caixa, selectedMonth);
+      await saveCaixa(atualizado);
+      setCaixas(prev => prev.map(c => (c.id === caixa.id ? atualizado : c)));
+    } catch (_e) {
+      toast.error('Não foi possível arquivar o caixa.');
+    }
+  };
+
+  const handleReativar = async (caixa: Caixa) => {
+    try {
+      const atualizado = reativarCaixa(caixa);
+      await saveCaixa(atualizado);
+      setCaixas(prev => prev.map(c => (c.id === caixa.id ? atualizado : c)));
+      toast.success(`${caixa.nome} reativado.`);
+    } catch (_e) {
+      toast.error('Não foi possível reativar o caixa.');
+    }
+  };
+
   // Funções para cofrinhos
   const handleCofrinhoSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -536,7 +571,7 @@ export default function CaixasManager() {
     if (!receita.recebido) {
       // Se está marcando como recebida, abrir modal para selecionar caixa
       setReceitaSelecionada(receita);
-      setCaixaReceita(caixas && caixas.length > 0 ? caixas[0].id : null);
+      setCaixaReceita(primeiroCaixaAtivoId(caixas));
       // Data/hora padrão: hoje, como nos outros fluxos (gastos/dividas)
       const agora = new Date();
       const hojeStr = agora.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }).split('/').reverse().join('-');
@@ -696,7 +731,10 @@ export default function CaixasManager() {
   const [anoSelecionado, mesSelecionado] = selectedMonth.split('-').map(Number);
 
   // Total Geral: soma do saldo final do mês de cada caixa + saldo líquido/atual de cada cofrinho
-  const totalCaixasMes = caixas.reduce((sum, caixa) => {
+  // Caixas arquivados somem do mês em que foram arquivados em diante.
+  const caixasVisiveis = caixasDoMes(caixas, selectedMonth, transacoes);
+  const listaArquivados = caixasArquivados(caixas);
+  const totalCaixasMes = caixasVisiveis.reduce((sum, caixa) => {
     const valorInicial = computeInitialForMonth(caixa, selectedMonth);
     const totalMes = monthlyTotalFor(caixa.id, anoSelecionado, mesSelecionado);
     return sum + (valorInicial + totalMes);
@@ -935,7 +973,7 @@ export default function CaixasManager() {
 
       {/* Lista de caixas */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-4">
-        {caixas.map((caixa) => {
+        {caixasVisiveis.map((caixa) => {
           const IconComponent = tiposIcon[caixa.tipo];
           // Cálculo do saldo final do mês selecionado: valor inicial do mês + soma de lançamentos do mês
           const valorInicial = computeInitialForMonth(caixa, selectedMonth);
@@ -950,6 +988,9 @@ export default function CaixasManager() {
                   <div className="flex items-center space-x-2">
                     <IconComponent className="h-5 w-5 text-muted-foreground" />
                     <CardTitle className="text-lg">{caixa.nome}</CardTitle>
+                    {caixa.arquivado && (
+                      <span className="text-xs rounded bg-muted px-1.5 py-0.5 text-muted-foreground">Arquivado</span>
+                    )}
                   </div>
                   <Badge variant="secondary">
                     {tiposLabel[caixa.tipo]}
@@ -993,6 +1034,26 @@ export default function CaixasManager() {
                     >
                       Extrato
                     </Button>
+                    {caixa.arquivado ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        title="Reativar"
+                        onClick={() => handleReativar(caixa)}
+                      >
+                        <ArchiveRestore className="h-4 w-4" />
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        title="Arquivar (mantém o histórico nos meses anteriores)"
+                        onClick={() => handleArquivar(caixa)}
+                        className="text-amber-600 hover:text-amber-700"
+                      >
+                        <Archive className="h-4 w-4" />
+                      </Button>
+                    )}
                     <Button
                       variant="outline"
                       size="sm"
@@ -1008,6 +1069,33 @@ export default function CaixasManager() {
           );
         })}
       </div>
+
+      {listaArquivados.some(c => !caixasVisiveis.includes(c)) && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base">Caixas arquivados</CardTitle>
+            <CardDescription>Não aparecem neste mês. O histórico continua nos meses anteriores ao arquivamento.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {listaArquivados
+              .filter(c => !caixasVisiveis.includes(c))
+              .map(c => (
+                <div key={c.id} className="flex items-center justify-between gap-2 border rounded px-3 py-2">
+                  <div className="text-sm">
+                    <span className="font-medium">{c.nome}</span>
+                    {c.arquivadoDesdeMes && (
+                      <span className="text-muted-foreground"> · arquivado desde {nomeDoMes(c.arquivadoDesdeMes)}</span>
+                    )}
+                  </div>
+                  <Button variant="outline" size="sm" onClick={() => handleReativar(c)}>
+                    <ArchiveRestore className="h-4 w-4 mr-1" />
+                    Reativar
+                  </Button>
+                </div>
+              ))}
+          </CardContent>
+        </Card>
+      )}
 
       {caixas.length === 0 && (
         <Card>
@@ -1617,7 +1705,7 @@ export default function CaixasManager() {
                   onChange={(e) => setCaixaReceita(e.target.value)}
                 >
                   <option value="" disabled>Selecione um caixa</option>
-                  {caixas.map((c: any) => {
+                  {caixasParaLancar(caixas).map((c: any) => {
                     const { y: ano, m: mes } = parseYM(selectedMonth);
                     const valorInicial = computeInitialForMonth(c as Caixa, selectedMonth);
                     const totalMes = monthlyTotalFor(c.id, ano, mes);

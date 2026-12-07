@@ -104,6 +104,13 @@ describe('planejarLancamento', () => {
     expect(() => planejarLancamento({ ...base, ...mudanca }, { caixas, transacoes }, gerarId)).toThrow(erro);
   });
 
+  it('recusa lancar em caixa arquivado', () => {
+    const comArquivado = [...caixas, { ...caixas[1], id: 'velho', nome: 'Velho', arquivado: true, arquivadoDesdeMes: MES }];
+    expect(() =>
+      planejarLancamento({ ...base, caixaId: 'velho', tipo: 'entrada' }, { caixas: comArquivado, transacoes }, gerarId)
+    ).toThrow(/Velho está arquivado/);
+  });
+
   it('erros sao ErroDeLancamento, para quem chama distinguir de falha de banco', () => {
     expect(() => planejarLancamento({ ...base, valor: -1 }, { caixas, transacoes }, gerarId)).toThrow(
       ErroDeLancamento

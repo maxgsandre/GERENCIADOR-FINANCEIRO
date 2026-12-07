@@ -13,6 +13,7 @@ import { Trash2, Plus, ArrowUp, ArrowDown, Filter, Tag, Edit, ArrowLeftRight, Se
 import { Switch } from './ui/switch';
 import { Transacao, useFinanceiro } from '../App';
 import CategoriasManager from './CategoriasManager';
+import { caixasDoMes, caixasParaLancar } from '../utils/caixasArquivados';
 
 export default function TransacoesManager() {
   const confirm = useConfirm();
@@ -754,7 +755,7 @@ export default function TransacoesManager() {
         const cx = caixas.find(c => c.id === selectedCaixaId);
         return cx ? computeInitialForMonth(cx, ymForSaldo) : 0;
       })()
-    : caixas.reduce((sum, cx) => sum + computeInitialForMonth(cx as any, ymForSaldo), 0);
+    : caixasDoMes(caixas, ymForSaldo, transacoes).reduce((sum, cx) => sum + computeInitialForMonth(cx as any, ymForSaldo), 0);
   const saldoComInicial = initialSum + (totalEntradas - totalSaidas);
 
   return (
@@ -814,7 +815,7 @@ export default function TransacoesManager() {
                       <SelectValue placeholder="Selecione a caixa" />
                     </SelectTrigger>
                     <SelectContent>
-                      {caixas.map(caixa => (
+                      {caixasParaLancar(caixas, editingTransacao?.caixaId).map(caixa => (
                         <SelectItem key={caixa.id} value={caixa.id}>
                           {caixa.nome}
                         </SelectItem>
@@ -1026,7 +1027,7 @@ export default function TransacoesManager() {
                     <SelectValue placeholder="Selecione a caixa de origem" />
                   </SelectTrigger>
                   <SelectContent>
-                    {caixas.map((caixa) => (
+                    {caixasParaLancar(caixas).map((caixa) => (
                       <SelectItem key={caixa.id} value={caixa.id}>
                         {caixa.nome}
                       </SelectItem>
@@ -1047,7 +1048,7 @@ export default function TransacoesManager() {
                     <SelectValue placeholder="Selecione a caixa de destino" />
                   </SelectTrigger>
                   <SelectContent>
-                    {caixas.map((caixa) => (
+                    {caixasParaLancar(caixas).map((caixa) => (
                       <SelectItem key={caixa.id} value={caixa.id}>
                         {caixa.nome}
                       </SelectItem>
