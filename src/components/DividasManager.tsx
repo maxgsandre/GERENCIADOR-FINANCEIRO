@@ -17,6 +17,7 @@ import { caixaSaldoNoMes } from '../utils/cofrinhoCalculations';
 import { deduplicarParcelas, parcelasParaInativar } from '../utils/quitacao';
 import { subscribeToCreditCardInvoiceItems, markCreditCardInvoiceItemsRefunded, CreditCardInvoiceItem } from '../services/firebaseService';
 import { toast } from 'sonner';
+import { caixasParaLancar, primeiroCaixaAtivoId } from '../utils/caixasArquivados';
 
 type DividaView = Divida & { dataVencimentoExibida?: string };
 
@@ -629,7 +630,7 @@ export default function DividasManager() {
     
     setDividaSelecionada(divida);
     setCompraSelecionada(null);
-    setCaixaPagamento(caixas && caixas.length > 0 ? caixas[0].id : null);
+    setCaixaPagamento(primeiroCaixaAtivoId(caixas));
     setModoPagamento('pay');
     
     // Preencher automaticamente com o valor da parcela do mês
@@ -648,7 +649,7 @@ export default function DividasManager() {
   const handlePagamentoCompra = (compra: CompraCartao) => {
     setCompraSelecionada(compra);
     setDividaSelecionada(null);
-    setCaixaPagamento(caixas && caixas.length > 0 ? caixas[0].id : null);
+    setCaixaPagamento(primeiroCaixaAtivoId(caixas));
     setModoPagamento('pay');
     // Inicializar data e hora do pagamento
     setDataPagamento(new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }).split('/').reverse().join('-'));
@@ -689,7 +690,7 @@ export default function DividasManager() {
     
     setDividaSelecionada(dividaTemporaria);
     setCompraSelecionada(null);
-    setCaixaPagamento(caixas && caixas.length > 0 ? caixas[0].id : null);
+    setCaixaPagamento(primeiroCaixaAtivoId(caixas));
     setModoPagamento('pay');
     
     // Sugerir valor da fatura do mês
@@ -725,7 +726,7 @@ export default function DividasManager() {
     
     setDividaSelecionada(divida);
     setCompraSelecionada(null);
-    setCaixaPagamento(caixas && caixas.length > 0 ? caixas[0].id : null);
+    setCaixaPagamento(primeiroCaixaAtivoId(caixas));
     setModoPagamento('refund');
     // Inicializar data e hora do pagamento
     setDataPagamento(new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }).split('/').reverse().join('-'));
@@ -742,7 +743,7 @@ export default function DividasManager() {
     }
     setCompraSelecionada(compra);
     setDividaSelecionada(null);
-    setCaixaPagamento(caixas && caixas.length > 0 ? caixas[0].id : null);
+    setCaixaPagamento(primeiroCaixaAtivoId(caixas));
     setModoPagamento('refund');
     // Sugerir valor do último pagamento
     setValorPagamentoInput(String(((compra as any).valorPago || 0).toFixed(2)).replace('.', ','));
@@ -2195,7 +2196,7 @@ export default function DividasManager() {
               <div className="space-y-2">
                 <Label>Selecionar Caixa</Label>
                 <select className="w-full border rounded h-9 px-2 bg-background" value={caixaPagamento || ''} onChange={(e) => setCaixaPagamento(e.target.value)}>
-                  {caixas.map((c: any) => (
+                  {caixasParaLancar(caixas, caixaPagamento).map((c: any) => (
                     <option key={c.id} value={c.id}>{c.nome}</option>
                   ))}
                 </select>
