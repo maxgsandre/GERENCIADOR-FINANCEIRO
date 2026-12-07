@@ -45,3 +45,41 @@ export const proximoYM = (y: number, m: number): { y: number; m: number } => ({
 
 /** 'YYYY-MM' a partir das partes. */
 export const formatarYM = (y: number, m: number): string => `${y}-${String(m).padStart(2, '0')}`;
+
+/**
+ * Fuso em que o sistema opera. Hoje equivale a America/Fortaleza: o Brasil não
+ * tem mais horário de verão desde 2019, e os dois ficam em UTC-3 o ano todo.
+ */
+export const FUSO_HORARIO = 'America/Sao_Paulo';
+
+const partesEmBrasilia = (agora: Date): Record<string, string> => {
+  const partes = new Intl.DateTimeFormat('pt-BR', {
+    timeZone: FUSO_HORARIO,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(agora);
+  return Object.fromEntries(partes.map((p) => [p.type, p.value]));
+};
+
+/**
+ * Data de hoje ('YYYY-MM-DD') no fuso de Brasília, seja qual for o fuso da
+ * máquina.
+ *
+ * `new Date().toISOString().slice(0, 10)` devolve a data em UTC: das 21h à
+ * meia-noite ela já é a de amanhã, e no último dia do mês joga o lançamento
+ * para o mês seguinte. Em servidor (Vercel roda em UTC) isso vale o dia todo.
+ */
+export const hojeEmBrasilia = (agora: Date = new Date()): string => {
+  const p = partesEmBrasilia(agora);
+  return `${p.year}-${p.month}-${p.day}`;
+};
+
+/** Hora atual ('HH:MM') no fuso de Brasília. */
+export const horaEmBrasilia = (agora: Date = new Date()): string => {
+  const p = partesEmBrasilia(agora);
+  return `${p.hour}:${p.minute}`;
+};
