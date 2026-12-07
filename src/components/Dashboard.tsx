@@ -7,6 +7,7 @@ import { TrendingUp, TrendingDown, Wallet, CreditCard, PiggyBank, Percent, Arrow
 import { getMonthlyDue, mapPurchasesAsDividas, getDividasDoMes } from '../utils/monthlyCalculations';
 import { corPorSinal } from '../utils/formato';
 import { periodoDe } from '../utils/datas';
+import { caixasDoMes } from '../utils/caixasArquivados';
 import {
   initialForMonth as initialForMonthShared,
   monthlyTotalFor as monthlyTotalForShared,
@@ -64,7 +65,9 @@ export default function Dashboard() {
   const initialForMonth = (caixa: any, ym: string) => initialForMonthShared(caixa, ym, transacoes);
   const monthlyTotalFor = (caixaId: string, y: number, m: number) =>
     monthlyTotalForShared(transacoes, caixaId, y, m);
-  const totalCaixasSomenteCaixas = caixas.reduce((sum, c) => {
+  // Caixas arquivados somem do mês em que foram arquivados em diante.
+  const caixasVisiveis = caixasDoMes(caixas, selectedMonth, transacoes);
+  const totalCaixasSomenteCaixas = caixasVisiveis.reduce((sum, c) => {
     const inicial = initialForMonth(c, selectedMonth);
     const totalMes = monthlyTotalFor(c.id, ySel, mSel);
     return sum + (inicial + totalMes);
@@ -169,7 +172,7 @@ export default function Dashboard() {
 
 
   // Dados para gráfico de barras - distribuição por caixa
-  const dadosCaixas = caixas.map(caixa => {
+  const dadosCaixas = caixasVisiveis.map(caixa => {
     const inicial = initialForMonth(caixa, selectedMonth);
     const totalMes = monthlyTotalFor(caixa.id, ySel, mSel);
     return { nome: caixa.nome, saldo: inicial + totalMes };
