@@ -77,6 +77,7 @@ const executar = async (sessao: Sessao, comando: string, o: Opcoes) => {
   const servico = await import('../../src/services/firebaseService');
   const { calcularResumoDoMes } = await import('../../src/utils/resumoDoMes');
   const { caixaSaldoNoMes } = await import('../../src/utils/cofrinhoCalculations');
+  const { caixasDoMes } = await import('../../src/utils/caixasArquivados');
   const { getDividasDoMes } = await import('../../src/utils/monthlyCalculations');
   const { hojeEmBrasilia, horaEmBrasilia, periodoDe } = await import('../../src/utils/datas');
   const { resolverPorNome } = await import('../../src/operacoes/resolver');
@@ -97,8 +98,9 @@ const executar = async (sessao: Sessao, comando: string, o: Opcoes) => {
 
     case 'caixas': {
       const dados = await leituras.carregarDadosFinanceiros(uid);
+      // Como a tela: arquivados somem do mês do arquivamento em diante.
       return imprimir(
-        dados.caixas.map((c) => ({
+        caixasDoMes(dados.caixas, mes, dados.transacoes).map((c) => ({
           id: c.id,
           nome: c.nome,
           tipo: c.tipo,
