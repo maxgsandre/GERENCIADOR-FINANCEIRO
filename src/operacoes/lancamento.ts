@@ -63,6 +63,9 @@ export const planejarLancamento = (
 
   const caixa = contexto.caixas.find((c) => c.id === caixaId);
   if (!caixa) throw new ErroDeLancamento(`Caixa não encontrado: ${caixaId}.`);
+  if (caixa.arquivado) {
+    throw new ErroDeLancamento(`O caixa ${caixa.nome} está arquivado. Reative-o antes de lançar nele.`);
+  }
 
   const saldoAntes = caixaSaldoNoMes(caixa, periodoDe(data), contexto.transacoes);
   const saldoDepois = tipo === 'entrada' ? saldoAntes + valor : saldoAntes - valor;
