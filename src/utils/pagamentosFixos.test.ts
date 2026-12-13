@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { GastoFixo, Transacao } from '../App';
-import { comPagamentoAtualizado, pagamentoDaTransacao, semPagamento, transacaoDoPagamento } from './pagamentosFixos';
+import {
+  comPagamentoAtualizado,
+  pagamentoDaTransacao,
+  semPagamento,
+  totaisDosGastosFixos,
+  transacaoDoPagamento,
+} from './pagamentosFixos';
 
 const MES = '2026-12';
 const saida = (over: Partial<Transacao>): Transacao => ({
@@ -63,5 +69,21 @@ describe('pagamentos de gasto fixo', () => {
   it('acha a transacao de um pagamento', () => {
     const t1 = saida({ id: 't1' });
     expect(transacaoDoPagamento(energia(), energia().pagamentos![0], [saida({ id: 'outra' }), t1])).toBe(t1);
+  });
+});
+
+describe('totais dos gastos fixos', () => {
+  it('conta que veio maior vale o que foi pago', () => {
+    const luz = energia({ valor: 100, valorPago: 300, pago: true });
+    const agua = energia({ id: 'agua', valor: 80, valorPago: 30, pago: false, pagamentos: [] });
+    expect(totaisDosGastosFixos([luz, agua])).toEqual({ total: 380, pago: 330, aPagar: 50 });
+  });
+
+  it('marcado como pago sem valor informado vale o previsto', () => {
+    expect(totaisDosGastosFixos([energia({ valor: 99.9, valorPago: undefined, pago: true })])).toEqual({
+      total: 99.9,
+      pago: 99.9,
+      aPagar: 0,
+    });
   });
 });
