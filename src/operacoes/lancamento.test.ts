@@ -59,11 +59,11 @@ describe('planejarLancamento', () => {
     });
   });
 
-  it('o saldo legado do caixa vira o saldo do mes depois do lancamento, nao o campo antigo', () => {
+  it('o saldo vem do mes calculado, nao do campo antigo, e o caixa nao e alterado', () => {
     const plano = planejarLancamento(base, { caixas, transacoes }, gerarId);
     // 2000 inicial - 350,50 do mercado - 80 agora. O campo antigo (999) e ignorado.
     expect(plano.saldoDepois).toBeCloseTo(1569.5, 2);
-    expect(plano.caixa.saldo).toBeCloseTo(1569.5, 2);
+    expect(plano.caixa).toBe(caixas[0]);
   });
 
   it('entrada: soma ao saldo e nao cria divida', () => {
@@ -119,15 +119,14 @@ describe('planejarLancamento', () => {
 });
 
 describe('executarLancamento', () => {
-  it('grava caixa, transacao e divida, nessa ordem', async () => {
+  it('grava transacao e divida, nessa ordem, sem mexer no caixa', async () => {
     const ordem: string[] = [];
     const plano = planejarLancamento(base, { caixas, transacoes }, gerarId);
     await executarLancamento(plano, {
-      saveCaixa: async () => void ordem.push('caixa'),
       saveTransacao: async () => void ordem.push('transacao'),
       saveDivida: async () => void ordem.push('divida'),
     });
-    expect(ordem).toEqual(['caixa', 'transacao', 'divida']);
+    expect(ordem).toEqual(['transacao', 'divida']);
   });
 });
 
