@@ -3,12 +3,15 @@ import { describe, expect, it } from 'vitest';
 import { Caixa, Cofrinho, Transacao } from '../App';
 import {
   caixaSaldoNoMes,
+  computeCdiRendimentoMensal,
   cofrinhoRendimentoAcumulado,
   cofrinhoSaldo,
   initialForMonth,
   monthlyTotalFor,
   principalOf,
 } from './cofrinhoCalculations';
+
+const CDI = 13.65;
 
 const caixa = (over: Partial<Caixa> = {}): Caixa => ({
   id: 'c1',
@@ -147,7 +150,7 @@ describe('cofrinhos', () => {
   });
 
   it('cofrinho manual usa o saldo informado', () => {
-    expect(cofrinhoSaldo(manual({ saldo: 2500 }))).toBe(2500);
+    expect(cofrinhoSaldo(manual({ saldo: 2500 }), CDI)).toBe(2500);
   });
 
   it('cofrinho CDI rende sobre o principal e nunca fica abaixo dele', () => {
@@ -159,7 +162,21 @@ describe('cofrinhos', () => {
       saldo: 0,
     });
 
-    expect(cofrinhoSaldo(cdi)).toBeGreaterThan(10000);
+    expect(cofrinhoSaldo(cdi, CDI)).toBeGreaterThan(10000);
+  });
+
+  it('o rendimento acompanha o CDI informado', () => {
+    const cdi = manual({
+      tipo: 'cdi',
+      percentualCDI: 100,
+      valorAplicado: 12000,
+      dataAplicacao: '2025-01-01',
+      saldo: 0,
+    });
+
+    expect(cofrinhoSaldo(cdi, 15)).toBeGreaterThan(cofrinhoSaldo(cdi, 10));
+    // 12.000 a 100% de um CDI de 12% a.a. rendem ~120 por mês.
+    expect(computeCdiRendimentoMensal(cdi, 12)).toBeCloseTo(120, 2);
   });
 
   it('rendimento acumulado nunca e negativo', () => {
@@ -167,12 +184,12 @@ describe('cofrinhos', () => {
     // rendimento negativo na tela.
     const c = manual({ valorAplicado: 1000, saldo: 800 });
 
-    expect(cofrinhoRendimentoAcumulado(c)).toBe(0);
+    expect(cofrinhoRendimentoAcumulado(c, CDI)).toBe(0);
   });
 
   it('rendimento acumulado e a diferenca entre saldo e principal', () => {
     const c = manual({ valorAplicado: 1000, saldo: 1250 });
 
-    expect(cofrinhoRendimentoAcumulado(c)).toBe(250);
+    expect(cofrinhoRendimentoAcumulado(c, CDI)).toBe(250);
   });
 });
