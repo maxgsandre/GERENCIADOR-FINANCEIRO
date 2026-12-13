@@ -13,7 +13,7 @@ import {
 import { db } from '../lib/firebase';
 import { periodoDe, hojeEmBrasilia } from '../utils/datas';
 import { User } from 'firebase/auth';
-import { Caixa, Transacao, GastoFixo, Divida, Cofrinho, Categoria, ReceitaPrevista, CartaoCredito, CompraCartao } from '../App';
+import { Caixa, Transacao, GastoFixo, Divida, Cofrinho, Categoria, ReceitaPrevista, CartaoCredito, CompraCartao, Configuracoes } from '../App';
 
 // Função para criar documento do usuário
 export const createUserDocument = async (user: User) => {
@@ -727,6 +727,16 @@ export const subscribeToCofrinhos = (userId: string, callback: (cofrinhos: Cofri
     callback(cofrinhos);
   });
 };
+
+// Configurações do usuário (users/{uid}/configuracoes/geral)
+export const saveConfiguracoes = async (userId: string, parcial: Configuracoes) => {
+  await setDoc(doc(db, 'users', userId, 'configuracoes', 'geral'), parcial, { merge: true });
+};
+
+export const subscribeToConfiguracoes = (userId: string, callback: (config: Configuracoes) => void) =>
+  onSnapshot(doc(db, 'users', userId, 'configuracoes', 'geral'), (snap) => {
+    callback(snap.exists() ? (snap.data() as Configuracoes) : {});
+  });
 
 // Funções para Categorias
 export const saveCategoria = async (userId: string, categoria: Categoria) => {
