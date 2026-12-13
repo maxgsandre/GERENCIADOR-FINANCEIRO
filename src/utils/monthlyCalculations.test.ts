@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { Divida } from '../App';
+import { CompraCartao, Divida, Transacao } from '../App';
 import {
   getDividasDoMes,
   getMonthlyDue,
+  limiteUsadoDoCartao,
+  parcelaDaCompraNoMes,
+  totalCartaoNoMes,
   parseYYYYMM,
   parseYYYYMMDDtoYM,
   ymToIndex,
@@ -182,5 +185,74 @@ describe('helpers de data', () => {
   it('ordena meses atravessando a virada do ano', () => {
     expect(ymToIndex(2027, 1) - ymToIndex(2026, 12)).toBe(1);
     expect(ymToIndex(2026, 12) - ymToIndex(2026, 1)).toBe(11);
+  });
+});
+
+describe('cartao no mes', () => {
+  const compra = (over: Partial<CompraCartao>): CompraCartao => ({
+    id: 'c',
+    cardId: 'k',
+    descricao: 'X',
+    valorTotal: 100,
+    parcelas: 3,
+    valorParcela: 33.33,
+    startMonth: '2026-09',
+    dataCompra: '2026-08-20',
+    parcelasPagas: 0,
+    ...over,
+  });
+
+  it('a vista conta no proprio mes', () => {
+    const c = compra({ parcelas: 1, valorParcela: 80, valorTotal: 80 });
+    expect(parcelaDaCompraNoMes(c, '2026-09')).toEqual({ idx: 0, valor: 80, paga: false });
+    expect(parcelaDaCompraNoMes(c, '2026-10')).toBeNull();
+  });
+
+  it('quitada continua sendo gasto do mes', () => {
+    const c = compra({ parcelas: 1, valorParcela: 80, valorTotal: 80, parcelasPagas: 1, valorPago: 80 });
+    expect(parcelaDaCompraNoMes(c, '2026-09')).toEqual({ idx: 0, valor: 80, paga: true });
+  });
+
+  it('o centavo do arredondamento vai na ultima parcela', () => {
+    expect(parcelaDaCompraNoMes(compra({}), '2026-09')?.valor).toBe(33.33);
+    expect(parcelaDaCompraNoMes(compra({}), '2026-11')?.valor).toBe(33.34);
+  });
+
+  it('limite usado e o que falta pagar de todas as compras do cartao', () => {
+    const compras = [
+      compra({ valorTotal: 300, valorParcela: 100, parcelasPagas: 1, valorPago: 100 }),
+      compra({ id: 'v', parcelas: 1, valorParcela: 80, valorTotal: 80, parcelasPagas: 1, valorPago: 80 }),
+      compra({ id: 'outro', cardId: 'z', valorTotal: 999 }),
+    ];
+    // Paga a fatura: 200 do parcelado ainda tomam o limite; a vista quitada libera.
+    expect(limiteUsadoDoCartao('k', compras)).toBe(200);
+  });
+
+  it('pagar a fatura libera o limite, mesmo sem mexer na compra', () => {
+    const tenis = compra({ id: 't', parcelas: 1, valorParcela: 200, valorTotal: 200 });
+    const pagamento: Transacao = {
+      id: 'p',
+      caixaId: 'cc',
+      tipo: 'saida',
+      valor: 200,
+      descricao: 'Pagamento fatura',
+      categoria: 'Cartão de Crédito',
+      data: '2026-09-15',
+      hora: '10:00',
+      referenceCardId: 'k',
+      referencePeriod: '2026-09',
+    };
+    expect(limiteUsadoDoCartao('k', [tenis])).toBe(200);
+    expect(limiteUsadoDoCartao('k', [tenis], [pagamento])).toBe(0);
+    // Pagamento parcial da fatura: libera na mesma proporção.
+    expect(limiteUsadoDoCartao('k', [tenis], [{ ...pagamento, valor: 50 }])).toBe(150);
+    // Fatura de outro mês não conta.
+    expect(limiteUsadoDoCartao('k', [tenis], [{ ...pagamento, referencePeriod: '2026-10' }])).toBe(200);
+  });
+
+  it('total soma parceladas e a vista do mes', () => {
+    const compras = [compra({}), compra({ id: 'v', parcelas: 1, valorParcela: 80, valorTotal: 80 })];
+    expect(totalCartaoNoMes(compras, '2026-09')).toBeCloseTo(113.33, 2);
+    expect(totalCartaoNoMes(compras, '2026-12')).toBe(0);
   });
 });
