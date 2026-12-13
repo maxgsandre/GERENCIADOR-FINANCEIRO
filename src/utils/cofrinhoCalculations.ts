@@ -1,5 +1,5 @@
-import { Caixa, Cofrinho, Transacao } from '../App';
-import { parseYYYYMM as parseYM, proximoYM as nextYM, ymToIndex } from './datas';
+import type { Caixa, Cofrinho, Transacao } from '../App';
+import { parseYYYYMM as parseYM, proximoYM as nextYM, ymToIndex, hojeEmBrasilia } from './datas';
 
 /**
  * Soma das movimentações de um caixa dentro de um mês (entradas - saídas).
@@ -71,7 +71,11 @@ export const caixaSaldoNoMes = (caixa: Caixa, ym: string, transacoes: Transacao[
 
 // ---------- Cofrinhos (CDI) ----------
 
-export const CDI_ANUAL_PERCENT = 10.75;
+/**
+ * CDI anual (% a.a.) usado enquanto o usuário não informa o dele na tela de
+ * Caixas (Investimentos). O valor de verdade fica em users/{uid}/configuracoes/geral.
+ */
+export const CDI_ANUAL_PADRAO = 13.65;
 
 const dailyRateFromAnnual = (annualPercent: number) => Math.pow(1 + annualPercent / 100, 1 / 252) - 1;
 
@@ -98,11 +102,21 @@ const irRateForDays = (daysSince: number) => {
 export const principalOf = (c: Cofrinho): number =>
   (c.valorAplicado || 0) + (c.aportes || []).reduce((s, a) => s + a.valor, 0);
 
-export const computeCdiSaldoLiquido = (c: Cofrinho): number => {
+export interface DetalheCdi {
+  principal: number;
+  rendimentoBruto: number;
+  totalIOF: number;
+  totalIR: number;
+  rendimentoLiquido: number;
+  saldoLiquido: number;
+}
+
+/** Rendimento de um cofrinho CDI até hoje, aporte a aporte, com IOF e IR regressivos. */
+export const computeCdiDetalhe = (c: Cofrinho, cdiAnual: number): DetalheCdi => {
   const percentOfCDI = c.percentualCDI || 0;
-  const baseDaily = dailyRateFromAnnual(CDI_ANUAL_PERCENT);
+  const baseDaily = dailyRateFromAnnual(cdiAnual);
   const daily = baseDaily * (percentOfCDI / 100);
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = hojeEmBrasilia();
   const aportes = [
     ...(c.valorAplicado && c.dataAplicacao ? [{ data: c.dataAplicacao, valor: c.valorAplicado }] : []),
     ...(c.aportes || []),
@@ -127,19 +141,22 @@ export const computeCdiSaldoLiquido = (c: Cofrinho): number => {
     totalIR += ir;
   }
   const rendimentoLiquido = Math.max(0, rendimentoBruto - totalIOF - totalIR);
-  return principal + rendimentoLiquido;
+  return { principal, rendimentoBruto, totalIOF, totalIR, rendimentoLiquido, saldoLiquido: principal + rendimentoLiquido };
 };
 
-export const computeCdiRendimentoMensal = (c: Cofrinho): number => {
+export const computeCdiSaldoLiquido = (c: Cofrinho, cdiAnual: number): number =>
+  computeCdiDetalhe(c, cdiAnual).saldoLiquido;
+
+export const computeCdiRendimentoMensal = (c: Cofrinho, cdiAnual: number): number => {
   const percentOfCDI = c.percentualCDI || 0;
-  const annual = (percentOfCDI / 100) * CDI_ANUAL_PERCENT; // % a.a.
+  const annual = (percentOfCDI / 100) * cdiAnual; // % a.a.
   return (principalOf(c) * annual) / 12 / 100; // R$ por mês (aprox.)
 };
 
 /** Saldo do cofrinho já com rendimentos (líquido, quando CDI). */
-export const cofrinhoSaldo = (c: Cofrinho): number =>
-  c.tipo === 'cdi' ? computeCdiSaldoLiquido(c) : c.saldo;
+export const cofrinhoSaldo = (c: Cofrinho, cdiAnual: number): number =>
+  c.tipo === 'cdi' ? computeCdiSaldoLiquido(c, cdiAnual) : c.saldo;
 
 /** Rendimento acumulado desde a aplicação. */
-export const cofrinhoRendimentoAcumulado = (c: Cofrinho): number =>
-  Math.max(0, cofrinhoSaldo(c) - principalOf(c));
+export const cofrinhoRendimentoAcumulado = (c: Cofrinho, cdiAnual: number): number =>
+  Math.max(0, cofrinhoSaldo(c, cdiAnual) - principalOf(c));

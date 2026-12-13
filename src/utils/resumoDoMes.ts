@@ -16,9 +16,11 @@ import type {
   Transacao,
 } from '../App';
 import { caixasDoMes } from './caixasArquivados';
-import { caixaSaldoNoMes, computeCdiSaldoLiquido } from './cofrinhoCalculations';
+import { CDI_ANUAL_PADRAO, caixaSaldoNoMes, computeCdiSaldoLiquido } from './cofrinhoCalculations';
 import { parseDataLocal, periodoDe } from './datas';
-import { getDividasDoMes, getMonthlyDue, mapPurchasesAsDividas } from './monthlyCalculations';
+import { gastosEsporadicosDoMes } from './esporadicos';
+import { getDividasDoMes, getMonthlyDue, totalCartaoNoMes } from './monthlyCalculations';
+import { totaisDosGastosFixos, valorDoGastoFixoNoMes } from './pagamentosFixos';
 
 export interface DadosFinanceiros {
   caixas: Caixa[];
@@ -29,6 +31,8 @@ export interface DadosFinanceiros {
   comprasCartao: CompraCartao[];
   cartoes: CartaoCredito[];
   cofrinhos: Cofrinho[];
+  /** CDI anual informado pelo usuário; sem ele, CDI_ANUAL_PADRAO. */
+  cdiAnual?: number;
 }
 
 export interface ResumoDoMes {
@@ -44,7 +48,7 @@ export interface ResumoDoMes {
   /** Card "Dívidas Parceladas do Mês": parcelas de dívidas e de cartão. */
   dividasParceladas: number;
   parcelasCartao: number;
-  /** Card "Dívidas Esporádicas Mês". */
+  /** Card "Gastos Esporádicos do Mês": saídas não previstas + dívidas "total" cadastradas à mão. */
   dividasEsporadicas: number;
   /** Fixos + parceladas + esporádicas. */
   totalGastos: number;
@@ -65,7 +69,7 @@ const doMes = (iso: string | undefined, mes: string): boolean => {
 };
 
 export const calcularResumoDoMes = (dados: DadosFinanceiros, mes: string): ResumoDoMes => {
-  const { caixas, transacoes, receitasPrevistas, gastosFixos, dividas, comprasCartao, cartoes, cofrinhos } =
+  const { caixas, transacoes, receitasPrevistas, gastosFixos, dividas, comprasCartao, cofrinhos } =
     dados;
 
   // Soma sobre os valores brutos, como o Dashboard; arredonda só para exibir.
@@ -95,23 +99,24 @@ export const calcularResumoDoMes = (dados: DadosFinanceiros, mes: string): Resum
     const dataVencimento = (g as { dataVencimento?: string }).dataVencimento;
     return dataVencimento ? periodoDe(dataVencimento) === mes : false;
   });
-  const totalFixos = gastosFixosDoMes.reduce((s, g) => s + g.valor, 0);
-  const fixosPagos = gastosFixosDoMes.filter((g) => g.pago).reduce((s, g) => s + g.valor, 0);
+  // Mesma conta da aba Gastos Fixos: conta que veio maior vale o que foi pago.
+  const fixos = totaisDosGastosFixos(gastosFixosDoMes);
+  const totalFixos = fixos.total;
+  const fixosPagos = fixos.pago;
 
   const dividasDoMes = getDividasDoMes(dividas, mes);
-  const comprasDoMes = mapPurchasesAsDividas(comprasCartao, cartoes, mes);
 
   const parceladas = dividasDoMes.filter((d) => d.tipo === 'parcelada');
-  const parcelasCartaoDoMes = comprasDoMes.filter((c) => c.tipo === 'parcelada' && getMonthlyDue(c, mes) > 0);
-  const esporadicas = dividasDoMes.filter((d) => d.tipo === 'total');
+  const esporadicos = gastosEsporadicosDoMes(transacoesDoMes, dividasDoMes, mes);
 
-  const parcelasCartao = parcelasCartaoDoMes.reduce((s, c) => s + getMonthlyDue(c, mes), 0);
+  // Compras à vista e já quitadas também são gasto do mês.
+  const parcelasCartao = totalCartaoNoMes(comprasCartao, mes);
   const dividasParceladas = parceladas.reduce((s, d) => s + getMonthlyDue(d, mes), 0) + parcelasCartao;
-  const dividasEsporadicas = esporadicas.reduce((s, d) => s + getMonthlyDue(d, mes), 0);
+  const dividasEsporadicas = esporadicos.total;
   const totalGastos = totalFixos + dividasParceladas + dividasEsporadicas;
 
   const investimentos = cofrinhos.reduce(
-    (s, c) => s + (c.tipo === 'cdi' ? computeCdiSaldoLiquido(c) : c.saldo),
+    (s, c) => s + (c.tipo === 'cdi' ? computeCdiSaldoLiquido(c, dados.cdiAnual ?? CDI_ANUAL_PADRAO) : c.saldo),
     0
   );
 
@@ -120,8 +125,8 @@ export const calcularResumoDoMes = (dados: DadosFinanceiros, mes: string): Resum
     if (valor <= 0) return;
     porCategoria[categoria] = (porCategoria[categoria] || 0) + valor;
   };
-  gastosFixosDoMes.forEach((g) => somar(g.categoria || 'Sem categoria', g.valor));
-  esporadicas.forEach((d) => somar(d.categoria || 'Esporádicos', getMonthlyDue(d, mes)));
+  gastosFixosDoMes.forEach((g) => somar(g.categoria || 'Sem categoria', valorDoGastoFixoNoMes(g)));
+  Object.entries(esporadicos.porCategoria).forEach(([categoria, valor]) => somar(categoria, valor));
   parceladas.forEach((d) => somar(d.categoria || 'Parcelados', getMonthlyDue(d, mes)));
   somar('Cartão de Crédito', parcelasCartao);
 

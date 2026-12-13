@@ -224,11 +224,11 @@ export default function UserMenu() {
             <Button variant="outline" onClick={() => setIsExportOpen(false)}>Cancelar</Button>
             <Button onClick={async () => {
               if (!ctx) return;
-              const { caixas, transacoes, dividas, receitasPrevistas, comprasCartao, cartoes, gastosFixos, cofrinhos } = ctx as any;
+              const { caixas, transacoes, dividas, receitasPrevistas, comprasCartao, cartoes, gastosFixos, cofrinhos, cdiAnual } = ctx as any;
               const month = exportMonth || todayDefault;
               // Import dinâmico: a lib de xlsx só é baixada quando o usuário exporta.
               const { exportMonthToXlsx } = await import('../utils/exportXlsx');
-              exportMonthToXlsx(month, { caixas, transacoes, dividas, receitasPrevistas, comprasCartao, cartoes, gastosFixos, cofrinhos });
+              exportMonthToXlsx(month, { caixas, transacoes, dividas, receitasPrevistas, comprasCartao, cartoes, gastosFixos, cofrinhos, cdiAnual });
               setIsExportOpen(false);
             }}>Exportar</Button>
           </DialogFooter>

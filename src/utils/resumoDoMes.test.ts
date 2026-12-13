@@ -101,7 +101,8 @@ describe('calcularResumoDoMes — mesmos numeros do Dashboard', () => {
 
   it('dividas parceladas e esporadicas', () => {
     expect(setembro.dividasParceladas).toBe(500);
-    expect(setembro.dividasEsporadicas).toBe(80);
+    // A dívida "Mercadinho" + a saída "Mercado", que não estava prevista.
+    expect(setembro.dividasEsporadicas).toBe(80 + 350.5);
   });
 
   it('receitas previstas separando o que ja foi recebido', () => {
@@ -109,14 +110,15 @@ describe('calcularResumoDoMes — mesmos numeros do Dashboard', () => {
   });
 
   it('previsao = receitas - (fixos + parceladas + esporadicas)', () => {
-    expect(setembro.totalGastos).toBe(1299.9 + 500 + 80);
-    expect(setembro.previsao).toBe(5000 - (1299.9 + 500 + 80));
+    expect(setembro.totalGastos).toBe(1299.9 + 500 + 430.5);
+    expect(setembro.previsao).toBe(5000 - (1299.9 + 500 + 430.5));
   });
 
   it('gastos por categoria, do maior para o menor', () => {
     expect(setembro.gastosPorCategoria).toEqual([
       { categoria: 'Moradia', valor: 1200 },
       { categoria: 'Transporte', valor: 500 },
+      { categoria: 'Feira', valor: 350.5 },
       { categoria: 'Utilidades', valor: 99.9 },
       { categoria: 'Lazer/Saídas', valor: 80 },
     ]);
@@ -153,5 +155,32 @@ describe('calcularResumoDoMes — caixa arquivado', () => {
     const outubro = calcularResumoDoMes(arquivada, OUTUBRO);
     expect(outubro.caixas.map((c) => c.id)).toEqual(['caixa-corrente']);
     expect(outubro.totalEmCaixas).toBe(6799.5 - 150);
+  });
+});
+
+describe('calcularResumoDoMes — cartao', () => {
+  it('compra a vista, mesmo quitada, entra nos gastos do mes', () => {
+    const comCartao: DadosFinanceiros = {
+      ...dados,
+      cartoes: [{ id: 'k', nome: 'Cartão', limite: 3000, diaVencimento: 15 }],
+      comprasCartao: [
+        {
+          id: 'c1',
+          cardId: 'k',
+          descricao: 'Farmácia',
+          valorTotal: 40,
+          parcelas: 1,
+          valorParcela: 40,
+          startMonth: MES,
+          dataCompra: `${MES}-02`,
+          parcelasPagas: 1,
+          valorPago: 40,
+        },
+      ],
+    };
+    const r = calcularResumoDoMes(comCartao, MES);
+    const semCartao = calcularResumoDoMes(dados, MES);
+    expect(r.parcelasCartao).toBe(40);
+    expect(r.totalGastos).toBeCloseTo(semCartao.totalGastos + 40, 2);
   });
 });

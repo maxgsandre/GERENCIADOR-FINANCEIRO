@@ -10,10 +10,14 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Badge } from './ui/badge';
 import { Separator } from './ui/separator';
 import { Trash2, Plus, Edit, Wallet, PiggyBank, TrendingUp, Percent, DollarSign, CheckCircle, Circle, Calendar, Copy, Loader2, Archive, ArchiveRestore } from 'lucide-react';
-import { formatarDataBR } from '../utils/datas';
+import { descricaoDoRecebimento, receitaFoiRecebida } from '../utils/receitas';
+import { ErroDeInvestimento, executarMovimentoInvestimento, planejarDesfazerAporte, planejarMovimentoInvestimento, planejarResgateTotal } from '../operacoes/investimento';
+import type { CofrinhoMovimento } from '../services/firebaseService';
+import { formatarDataBR, hojeEmBrasilia, horaEmBrasilia } from '../utils/datas';
 import { arquivarCaixa, caixasArquivados, caixasDoMes, caixasParaLancar, primeiroCaixaAtivoId, reativarCaixa } from '../utils/caixasArquivados';
 import { corPorSinal } from '../utils/formato';
-import { Caixa, Cofrinho, ReceitaPrevista, useFinanceiro } from '../App';
+import { computeCdiDetalhe, principalOf, type DetalheCdi } from '../utils/cofrinhoCalculations';
+import { Caixa, Cofrinho, ReceitaPrevista, Transacao, useFinanceiro } from '../App';
 import { useAuth } from '../contexts/AuthContext';
 import { auth } from '../lib/firebase';
 
@@ -30,6 +34,11 @@ const tiposLabel = {
   carteira: 'Carteira',
   investimento: 'Investimento',
 };
+
+/** Valor do Select para "não mexer em caixa". */
+const SEM_CAIXA = '__sem_caixa__';
+const gerarIdLocal = (): string =>
+  typeof crypto !== 'undefined' && (crypto as any).randomUUID ? (crypto as any).randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 export default function CaixasManager() {
   const confirm = useConfirm();
@@ -53,6 +62,10 @@ export default function CaixasManager() {
     goToTab,
     transacoes,
     saveTransacao,
+    deleteTransacao,
+    cdiAnual,
+    cdiAtualizadoEm,
+    saveCdiAnual,
   } = context;
 
   // Mês selecionado para exibição
@@ -85,10 +98,12 @@ export default function CaixasManager() {
     nome: '',
     tipo: 'cdi' as 'cdi' | 'manual',
     valorAplicado: '',
-    dataAplicacao: new Date().toISOString().slice(0,10),
+    dataAplicacao: hojeEmBrasilia(),
     percentualCDI: '',
     cor: '#10b981',
   });
+  // Caixa de onde sai o valor aplicado num investimento novo.
+  const [cofrinhoCaixaId, setCofrinhoCaixaId] = useState<string>(() => primeiroCaixaAtivoId(caixas) ?? SEM_CAIXA);
   const [receitaFormData, setReceitaFormData] = useState({
     descricao: '',
     valor: '',
@@ -101,9 +116,6 @@ export default function CaixasManager() {
     maximumFractionDigits: 2,
   });
 
-  // Helpers: CDI/IOF/IR
-  const CDI_ANUAL_PERCENT = 10.75; // fixo conforme solicitado
-  const dailyRateFromAnnual = (annualPercent: number) => Math.pow(1 + annualPercent / 100, 1 / 252) - 1;
   // Helpers de mês (YYYY-MM) para cálculo de saldo mensal por caixa
   const ymToIndex = (y: number, m: number) => y * 12 + (m - 1);
   const parseYM = (ym: string) => {
@@ -162,24 +174,7 @@ export default function CaixasManager() {
     }
     return currentInitial;
   };
-  const approxBusinessDays = (from: string, to: string) => {
-    const d1 = new Date(from + 'T00:00:00');
-    const d2 = new Date(to + 'T00:00:00');
-    const diffDays = Math.max(0, Math.floor((d2.getTime() - d1.getTime()) / 86400000));
-    return Math.max(0, Math.round(diffDays * (252 / 365)));
-  };
-  const iofRateForDays = (daysSince: number) => {
-    if (daysSince >= 30) return 0;
-    const remain = 30 - daysSince; // 30..1
-    return Math.max(0, remain / 30);
-  };
-  const irRateForDays = (daysSince: number) => {
-    if (daysSince <= 180) return 0.225;
-    if (daysSince <= 360) return 0.20;
-    if (daysSince <= 720) return 0.175;
-    return 0.15;
-  };
-  const todayStr = new Date().toISOString().slice(0,10);
+  const todayStr = hojeEmBrasilia();
   const computeManualRendimento = (cofrinho: Cofrinho) => {
     if (!cofrinho || cofrinho.tipo !== 'manual') return { rendimentoPercentual: 0, totalInvestido: 0 };
     // "Valor investido" = valor inicial aplicado (fixo, não soma aportes)
@@ -191,34 +186,36 @@ export default function CaixasManager() {
     return { rendimentoPercentual, totalInvestido };
   };
 
-  const computeCdiRendimento = (cofrinho: Cofrinho) => {
-    if (!cofrinho || (cofrinho.tipo !== 'cdi')) return { saldoLiquido: cofrinho?.saldo || 0, rendimentoLiquido: 0, rendimentoBruto: 0, totalIR: 0, totalIOF: 0, principal: (cofrinho?.valorAplicado || 0) + (cofrinho?.aportes?.reduce((s,a)=>s+a.valor,0) || 0) };
-    const percentOfCDI = cofrinho.percentualCDI || 0;
-    const baseDaily = dailyRateFromAnnual(CDI_ANUAL_PERCENT);
-    const daily = baseDaily * (percentOfCDI / 100);
-    const aportes = [
-      ...(cofrinho.valorAplicado && cofrinho.dataAplicacao ? [{ data: cofrinho.dataAplicacao, valor: cofrinho.valorAplicado }] : []),
-      ...(cofrinho.aportes || [])
-    ];
-    const principal = aportes.reduce((s,a)=>s + a.valor, 0);
-    let rendimentoBruto = 0;
-    let totalIR = 0;
-    let totalIOF = 0;
-    for (const ap of aportes) {
-      const nBiz = approxBusinessDays(ap.data, todayStr);
-      const fator = Math.pow(1 + daily, nBiz);
-      const rendBrutoAp = ap.valor * (fator - 1);
-      const daysSince = Math.max(0, Math.floor((new Date(todayStr).getTime() - new Date(ap.data).getTime())/86400000));
-      const iof = iofRateForDays(daysSince) * rendBrutoAp;
-      const baseIr = rendBrutoAp - iof;
-      const ir = Math.max(0, baseIr) * irRateForDays(daysSince);
-      rendimentoBruto += rendBrutoAp;
-      totalIOF += iof;
-      totalIR += ir;
+  const computeCdiRendimento = (cofrinho: Cofrinho): DetalheCdi => {
+    if (cofrinho.tipo === 'cdi') return computeCdiDetalhe(cofrinho, cdiAnual);
+    const principal = principalOf(cofrinho);
+    return { principal, rendimentoBruto: 0, totalIOF: 0, totalIR: 0, rendimentoLiquido: 0, saldoLiquido: cofrinho.saldo || 0 };
+  };
+
+  // CDI anual: editável aqui, guardado nas configurações do usuário.
+  const [cdiTexto, setCdiTexto] = useState('');
+  const [isSalvandoCdi, setIsSalvandoCdi] = useState(false);
+  useEffect(() => {
+    setCdiTexto(cdiAnual.toLocaleString('pt-BR', { maximumFractionDigits: 2 }));
+  }, [cdiAnual]);
+  const salvarCdi = async () => {
+    // Aceita "13,65" e "13.65": com vírgula, o ponto é separador de milhar.
+    const bruto = cdiTexto.trim();
+    const valor = Number(bruto.includes(',') ? bruto.replace(/\./g, '').replace(',', '.') : bruto);
+    if (!Number.isFinite(valor) || valor <= 0 || valor > 100) {
+      toast.error('Informe o CDI anual em %, por exemplo 13,65.');
+      return;
     }
-    const rendimentoLiquido = Math.max(0, rendimentoBruto - totalIOF - totalIR);
-    const saldoLiquido = principal + rendimentoLiquido;
-    return { saldoLiquido, rendimentoLiquido, rendimentoBruto, totalIR, totalIOF, principal };
+    if (Math.abs(valor - cdiAnual) < 0.0001 && cdiAtualizadoEm) return;
+    setIsSalvandoCdi(true);
+    try {
+      await saveCdiAnual(valor);
+      toast.success(`CDI atualizado para ${valor.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}% a.a.`);
+    } catch (e) {
+      toast.error('Não foi possível salvar o CDI: ' + (e as Error).message);
+    } finally {
+      setIsSalvandoCdi(false);
+    }
   };
 
   const elapsedLabel = (cofrinho: Cofrinho) => {
@@ -234,41 +231,54 @@ export default function CaixasManager() {
   // Modal de Aporte
   const [isAporteOpen, setIsAporteOpen] = useState(false);
   const [cofrinhoAporte, setCofrinhoAporte] = useState<Cofrinho | null>(null);
-  const [aporteData, setAporteData] = useState(new Date().toISOString().slice(0,10));
-  const [aporteHora, setAporteHora] = useState(new Date().toTimeString().slice(0,5));
+  const [aporteData, setAporteData] = useState(hojeEmBrasilia());
+  const [aporteHora, setAporteHora] = useState(horaEmBrasilia());
   const [aporteValor, setAporteValor] = useState('');
+  const [aporteCaixaId, setAporteCaixaId] = useState<string>(SEM_CAIXA);
+  const [isSalvandoAporte, setIsSalvandoAporte] = useState(false);
   const abrirAporte = (c: Cofrinho) => {
     setCofrinhoAporte(c);
-    setAporteData(new Date().toISOString().slice(0,10));
-    setAporteHora(new Date().toTimeString().slice(0,5));
+    setAporteData(hojeEmBrasilia());
+    setAporteHora(horaEmBrasilia());
     setAporteValor('');
+    setAporteCaixaId(primeiroCaixaAtivoId(caixas) ?? SEM_CAIXA);
     setIsAporteOpen(true);
   };
-  const confirmarAporte = async () => {
-    if (!cofrinhoAporte) return;
-    const valor = parseFloat(aporteValor);
-    if (!aporteData || isNaN(valor) || valor === 0) return;
-    const atualizado: Cofrinho = {
-      ...cofrinhoAporte,
-      saldo: (cofrinhoAporte.saldo || 0) + valor,
-      aportes: [...(cofrinhoAporte.aportes || []), { data: aporteData, hora: aporteHora, valor }],
-    };
-    await saveCofrinho(atualizado);
-    // Registrar movimento mensal do cofrinho (aporte/retirada)
-    try {
+  const gravadorDeInvestimento = {
+    saveCofrinho,
+    saveTransacao,
+    saveCofrinhoMovimento: async (cofrinhoId: string, m: CofrinhoMovimento) => {
+      if (!currentUser?.uid) return;
       const svc = await import('../services/firebaseService');
-      const movId = ((typeof crypto !== 'undefined' && (crypto as any).randomUUID) ? (crypto as any).randomUUID() : `${Date.now()}`);
-      await (svc as any).saveCofrinhoMovimento?.(currentUser?.uid, atualizado.id, {
-        id: movId,
-        tipo: valor >= 0 ? 'aporte' : 'retirada',
-        valor,
-        data: aporteData,
-        hora: aporteHora,
-      } as any);
-    } catch {}
-    setCofrinhos(prev => prev.map(c => c.id === atualizado.id ? atualizado : c));
-    setIsAporteOpen(false);
-    setCofrinhoAporte(null);
+      await svc.saveCofrinhoMovimento(currentUser.uid, cofrinhoId, m);
+    },
+  };
+  const confirmarAporte = async () => {
+    if (!cofrinhoAporte || isSalvandoAporte) return;
+    const valor = parseFloat(aporteValor.replace(',', '.'));
+    if (!aporteData || isNaN(valor) || valor === 0) return;
+    setIsSalvandoAporte(true);
+    try {
+      const plano = planejarMovimentoInvestimento(
+        {
+          cofrinho: cofrinhoAporte,
+          valor,
+          data: aporteData,
+          hora: aporteHora,
+          caixaId: aporteCaixaId === SEM_CAIXA ? null : aporteCaixaId,
+        },
+        { caixas, transacoes },
+        gerarIdLocal
+      );
+      await executarMovimentoInvestimento(plano, gravadorDeInvestimento);
+      setCofrinhos(prev => prev.map(c => c.id === plano.cofrinho.id ? plano.cofrinho : c));
+      setIsAporteOpen(false);
+      setCofrinhoAporte(null);
+    } catch (erro) {
+      toast.error(erro instanceof ErroDeInvestimento ? erro.message : 'Não foi possível salvar o movimento.');
+    } finally {
+      setIsSalvandoAporte(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -281,7 +291,7 @@ export default function CaixasManager() {
     // Novo comportamento: editar o valor define o valor inicial do mês selecionado
     const valorInicialMes = parseFloat(formData.saldo.replace(',', '.'));
     const caixaId = editingCaixa?.id || ((typeof crypto !== 'undefined' && (crypto as any).randomUUID) ? (crypto as any).randomUUID() : Date.now().toString());
-    const caixaExistente = editingCaixa || { id: caixaId, nome: formData.nome, saldo: 0, tipo: formData.tipo } as Caixa;
+    const caixaExistente = editingCaixa || { id: caixaId, nome: formData.nome, tipo: formData.tipo } as Caixa;
     const initialByMonth = { ...(caixaExistente.initialByMonth || {}) } as Record<string, number>;
     initialByMonth[selectedMonth] = valorInicialMes;
 
@@ -290,8 +300,6 @@ export default function CaixasManager() {
       id: caixaId,
       nome: formData.nome,
       tipo: formData.tipo,
-      // Mantemos saldo legado inalterado; exibição mensal usa initialByMonth + extrato
-      saldo: caixaExistente.saldo ?? 0,
       initialByMonth,
     };
 
@@ -383,21 +391,55 @@ export default function CaixasManager() {
       if (!cofrinhoFormData.valorAplicado) return;
     }
 
+    // Aplicação que saiu de um caixa: valor e data ficam como estão, senão o
+    // caixa e o investimento deixam de bater. Mudanças vão por Aporte.
+    const travada = !!editingCofrinho?.transacaoAplicacaoId;
+    const valorAplicado = travada
+      ? editingCofrinho!.valorAplicado || 0
+      : parseFloat(cofrinhoFormData.valorAplicado.replace(',', '.'));
+    // Ao editar, os aportes já feitos continuam valendo (antes eram apagados).
+    const aportesExistentes = editingCofrinho?.aportes || [];
     const novoCofrinho: Cofrinho = {
-      id: editingCofrinho?.id || ((typeof crypto !== 'undefined' && (crypto as any).randomUUID) ? (crypto as any).randomUUID() : Date.now().toString()),
+      id: editingCofrinho?.id || gerarIdLocal(),
       nome: cofrinhoFormData.nome,
-      saldo: parseFloat(cofrinhoFormData.valorAplicado),
+      saldo: valorAplicado + aportesExistentes.reduce((s, a) => s + a.valor, 0),
       tipo: cofrinhoFormData.tipo,
-      dataAplicacao: cofrinhoFormData.dataAplicacao || new Date().toISOString().slice(0,10),
-      valorAplicado: parseFloat(cofrinhoFormData.valorAplicado),
-      aportes: [],
+      dataAplicacao: travada
+        ? editingCofrinho!.dataAplicacao
+        : cofrinhoFormData.dataAplicacao || hojeEmBrasilia(),
+      valorAplicado,
+      ...(editingCofrinho?.transacaoAplicacaoId ? { transacaoAplicacaoId: editingCofrinho.transacaoAplicacaoId } : {}),
+      aportes: aportesExistentes,
       ...(cofrinhoFormData.tipo === 'cdi' && { percentualCDI: parseFloat(cofrinhoFormData.percentualCDI) }),
       rendimentoMensal: 0,
-      dataCriacao: editingCofrinho?.dataCriacao || new Date().toISOString().split('T')[0],
+      dataCriacao: editingCofrinho?.dataCriacao || hojeEmBrasilia(),
       cor: cofrinhoFormData.cor,
     };
 
+    // Investimento novo: o valor aplicado sai do caixa escolhido, como um aporte.
+    let transacaoDaAplicacao: Transacao | undefined;
+    if (!editingCofrinho && cofrinhoCaixaId !== SEM_CAIXA) {
+      try {
+        transacaoDaAplicacao = planejarMovimentoInvestimento(
+          {
+            cofrinho: { ...novoCofrinho, saldo: 0 },
+            valor: valorAplicado,
+            data: novoCofrinho.dataAplicacao || hojeEmBrasilia(),
+            hora: horaEmBrasilia(),
+            caixaId: cofrinhoCaixaId,
+          },
+          { caixas, transacoes },
+          gerarIdLocal
+        ).transacao;
+      } catch (erro) {
+        toast.error(erro instanceof ErroDeInvestimento ? erro.message : 'Não foi possível criar o investimento.');
+        return;
+      }
+    }
+
+    if (transacaoDaAplicacao) novoCofrinho.transacaoAplicacaoId = transacaoDaAplicacao.id;
     setIsSubmittingCofrinho(true);
+    if (transacaoDaAplicacao) await saveTransacao(transacaoDaAplicacao);
     await saveCofrinho(novoCofrinho);
     setCofrinhos(prev => {
       const index = prev.findIndex(c => c.id === novoCofrinho.id);
@@ -414,7 +456,8 @@ export default function CaixasManager() {
   };
 
   const resetCofrinhoForm = () => {
-    setCofrinhoFormData({ nome: '', tipo: 'cdi', valorAplicado: '', dataAplicacao: new Date().toISOString().slice(0,10), percentualCDI: '', cor: '#10b981' });
+    setCofrinhoFormData({ nome: '', tipo: 'cdi', valorAplicado: '', dataAplicacao: hojeEmBrasilia(), percentualCDI: '', cor: '#10b981' });
+    setCofrinhoCaixaId(primeiroCaixaAtivoId(caixas) ?? SEM_CAIXA);
     setEditingCofrinho(null);
     setIsCofrinhoDialogOpen(false);
   };
@@ -425,7 +468,7 @@ export default function CaixasManager() {
       nome: cofrinho.nome,
       tipo: cofrinho.tipo || 'cdi',
       valorAplicado: (cofrinho.valorAplicado ?? cofrinho.saldo).toString(),
-      dataAplicacao: cofrinho.dataAplicacao || new Date().toISOString().slice(0,10),
+      dataAplicacao: cofrinho.dataAplicacao || hojeEmBrasilia(),
       percentualCDI: (cofrinho.percentualCDI ?? '').toString(),
       cor: cofrinho.cor,
     });
@@ -449,10 +492,54 @@ export default function CaixasManager() {
     return () => { if (unsubscribeCofrinhoMovRef.current) { unsubscribeCofrinhoMovRef.current(); unsubscribeCofrinhoMovRef.current = null; } };
   }, [isCofrinhoDialogOpen, editingCofrinho, selectedMonth]);
 
-  const handleDeleteCofrinho = async (id: string) => {
-    if (!(await confirm('Tem certeza que deseja excluir este cofrinho?'))) return;
+  // Excluir com saldo pergunta para onde o dinheiro volta; sem isso ele sumia.
+  const [cofrinhoExcluindo, setCofrinhoExcluindo] = useState<Cofrinho | null>(null);
+  const [resgateCaixaId, setResgateCaixaId] = useState<string>(SEM_CAIXA);
+  const [isExcluindoCofrinho, setIsExcluindoCofrinho] = useState(false);
+  const saldoAtualDoCofrinho = (c: Cofrinho) => Math.round(computeCdiRendimento(c).saldoLiquido * 100) / 100;
+
+  const excluirCofrinhoDeVez = async (id: string) => {
     await deleteCofrinho(id);
-      setCofrinhos(prev => prev.filter(c => c.id !== id));
+    setCofrinhos(prev => prev.filter(c => c.id !== id));
+  };
+
+  const handleDeleteCofrinho = async (id: string) => {
+    const cofrinho = cofrinhos.find(c => c.id === id);
+    if (!cofrinho) return;
+    if (saldoAtualDoCofrinho(cofrinho) <= 0.005) {
+      if (!(await confirm('Tem certeza que deseja excluir este cofrinho?'))) return;
+      await excluirCofrinhoDeVez(id);
+      return;
+    }
+    setResgateCaixaId(primeiroCaixaAtivoId(caixas) ?? SEM_CAIXA);
+    setCofrinhoExcluindo(cofrinho);
+  };
+
+  const confirmarExclusaoCofrinho = async () => {
+    if (!cofrinhoExcluindo || isExcluindoCofrinho) return;
+    setIsExcluindoCofrinho(true);
+    try {
+      if (resgateCaixaId !== SEM_CAIXA) {
+        const resgate = planejarResgateTotal(
+          {
+            cofrinho: cofrinhoExcluindo,
+            valor: saldoAtualDoCofrinho(cofrinhoExcluindo),
+            caixaId: resgateCaixaId,
+            data: hojeEmBrasilia(),
+            hora: horaEmBrasilia(),
+          },
+          caixas,
+          gerarIdLocal
+        );
+        await saveTransacao(resgate);
+      }
+      await excluirCofrinhoDeVez(cofrinhoExcluindo.id);
+      setCofrinhoExcluindo(null);
+    } catch (erro) {
+      toast.error(erro instanceof ErroDeInvestimento ? erro.message : 'Não foi possível excluir o investimento.');
+    } finally {
+      setIsExcluindoCofrinho(false);
+    }
   };
 
   // Migração automática: adicionar periodo e diaVencimento a receitas antigas
@@ -574,8 +661,8 @@ export default function CaixasManager() {
       setCaixaReceita(primeiroCaixaAtivoId(caixas));
       // Data/hora padrão: hoje, como nos outros fluxos (gastos/dividas)
       const agora = new Date();
-      const hojeStr = agora.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }).split('/').reverse().join('-');
-      const horaStr = agora.toTimeString().slice(0,5);
+      const hojeStr = hojeEmBrasilia(agora);
+      const horaStr = horaEmBrasilia(agora);
       setDataRecebimento(hojeStr);
       setHoraRecebimento(horaStr);
       setIsReceitaPagamentoOpen(true);
@@ -598,22 +685,19 @@ export default function CaixasManager() {
       const caixaSelecionado = caixas.find(c => c.id === caixaReceita);
       if (!caixaSelecionado) return;
 
-      // Atualizar saldo do caixa
-      const novoSaldo = caixaSelecionado.saldo + receitaSelecionada.valor;
-      await saveCaixa({ ...caixaSelecionado, saldo: novoSaldo });
-
       // Criar transação de entrada usando a data/hora escolhidas
-      const dataTransacao = dataRecebimento || new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }).split('/').reverse().join('-');
-      const horaTransacao = horaRecebimento || new Date().toTimeString().slice(0,5);
+      const dataTransacao = dataRecebimento || hojeEmBrasilia();
+      const horaTransacao = horaRecebimento || horaEmBrasilia();
       await saveTransacao({
         id: (typeof crypto !== 'undefined' && (crypto as any).randomUUID) ? (crypto as any).randomUUID() : Date.now().toString(),
         caixaId: caixaReceita,
         tipo: 'entrada',
         valor: receitaSelecionada.valor,
-        descricao: `Receita recebida: ${receitaSelecionada.descricao}`,
+        descricao: descricaoDoRecebimento(receitaSelecionada),
         categoria: 'Receitas',
         data: dataTransacao,
         hora: horaTransacao,
+        receitaId: receitaSelecionada.id,
       });
 
       // Marcar receita como recebida e guardar o caixaId
@@ -637,17 +721,10 @@ export default function CaixasManager() {
       return;
     }
     
-    const transacoesReceitas = (transacoes as any[]).filter(t => 
-      t.descricao && t.descricao.includes('Receita recebida:')
-    );
-    
     // Para cada receita marcada como recebida, verificar se tem transação correspondente
     (receitasPrevistas as ReceitaPrevista[]).forEach(receita => {
       if (receita.recebido) {
-        const descricaoEsperada = `Receita recebida: ${receita.descricao}`;
-        const temTransacao = transacoesReceitas.some(t => t.descricao === descricaoEsperada);
-        
-        if (!temTransacao) {
+        if (!receitaFoiRecebida(receita, transacoes)) {
           reverterRecebimentoReceita(receita.id);
         }
       }
@@ -799,17 +876,11 @@ export default function CaixasManager() {
     return periodoNormalizado === selectedMonthNormalizado;
   });
   
-  // Mapear descrições de receitas já recebidas no mês selecionado (derivado das transações)
-  const descricoesRecebidasNoMes = new Set(
-    (transacoes as any[] || [])
-      .filter(t => {
-        const d = new Date(t.data + 'T00:00:00');
-        return d.getFullYear() === anoSelecionado && d.getMonth() === (mesSelecionado - 1);
-      })
-      .map(t => t.descricao)
-      .filter((desc: string) => typeof desc === 'string' && desc.startsWith('Receita recebida: '))
-      .map((desc: string) => desc.replace('Receita recebida: ', ''))
-  );
+  // Transações do mês selecionado: é delas que sai o "recebido no mês" de cada receita
+  const transacoesDoMesSelecionado = (transacoes || []).filter(t => {
+    const d = new Date(t.data + 'T00:00:00');
+    return d.getFullYear() === anoSelecionado && d.getMonth() === (mesSelecionado - 1);
+  });
   
   // Mapear receitas com data de vencimento (já está no período correto)
   const receitasComDataAjustada = receitasDoMes.map(receita => {
@@ -818,7 +889,7 @@ export default function CaixasManager() {
         ...receita,
         dataVencimentoAjustada: receita.dataVencimento || '',
         // Recebido no mês é derivado das transações do mês
-        recebidoNoMes: descricoesRecebidasNoMes.has(receita.descricao)
+        recebidoNoMes: receitaFoiRecebida(receita, transacoesDoMesSelecionado)
       } as any;
     } catch (e) {
       console.error('Erro ao mapear receita:', receita.id, e);
@@ -1236,6 +1307,7 @@ export default function CaixasManager() {
                   <div className="flex items-center gap-2 flex-1 min-w-0">
                   <button
                     onClick={() => toggleReceitaRecebida(receita)}
+                    aria-label={`${(receita as any).recebidoNoMes ? 'Desmarcar recebimento de' : 'Marcar como recebida'} ${receita.descricao}`}
                       className={`flex-shrink-0 ${((receita as any).recebidoNoMes) 
                       ? 'text-green-600 hover:text-green-700' 
                       : 'text-gray-400 hover:text-gray-600'}`}
@@ -1266,6 +1338,7 @@ export default function CaixasManager() {
                       variant="ghost"
                       size="sm"
                       onClick={() => handleEditReceita(receita)}
+                      aria-label={`Editar receita ${receita.descricao}`}
                       className="h-8 w-8 p-0"
                     >
                       <Edit className="h-4 w-4" />
@@ -1346,12 +1419,32 @@ export default function CaixasManager() {
 
       {/* Seção de Cofrinhos */}
       <div className="space-y-6">
-        <div className="flex justify-between items-center">
-          <div>
+        {/* No celular empilha: título e CDI em cima, botão embaixo. */}
+        <div className="flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-start">
+          <div className="min-w-0">
             <h2 className="text-2xl font-bold">Cofrinhos</h2>
             <p className="text-muted-foreground">
-              Seus investimentos com rendimento automático (não somados ao total geral)
+              Seus investimentos com rendimento automático (já somados ao Total Geral)
             </p>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <Label htmlFor="cdi-anual" className="text-sm">CDI atual (% a.a.)</Label>
+              <Input
+                id="cdi-anual"
+                inputMode="decimal"
+                value={cdiTexto}
+                onChange={(e) => setCdiTexto(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') void salvarCdi(); }}
+                className="w-24 h-8"
+              />
+              <Button size="sm" variant="outline" onClick={() => void salvarCdi()} disabled={isSalvandoCdi}>
+                {isSalvandoCdi ? 'Salvando...' : 'Salvar CDI'}
+              </Button>
+              <span className="text-xs text-muted-foreground">
+                {cdiAtualizadoEm
+                  ? `Informado em ${formatarDataBR(cdiAtualizadoEm)}`
+                  : 'Valor padrão: informe o CDI atual'}
+              </span>
+            </div>
           </div>
           
           <Dialog open={isCofrinhoDialogOpen} onOpenChange={setIsCofrinhoDialogOpen}>
@@ -1404,6 +1497,7 @@ export default function CaixasManager() {
                     <Input
                       id="data-aplicacao"
                       type="date"
+                      disabled={!!editingCofrinho?.transacaoAplicacaoId}
                       value={cofrinhoFormData.dataAplicacao}
                       onChange={(e) => setCofrinhoFormData(prev => ({ ...prev, dataAplicacao: e.target.value }))}
                       required
@@ -1415,6 +1509,7 @@ export default function CaixasManager() {
                       id="valor-aplicado"
                       type="number"
                       step="0.01"
+                      disabled={!!editingCofrinho?.transacaoAplicacaoId}
                       value={cofrinhoFormData.valorAplicado}
                       onChange={(e) => setCofrinhoFormData(prev => ({ ...prev, valorAplicado: e.target.value }))}
                       placeholder="0.00"
@@ -1422,6 +1517,29 @@ export default function CaixasManager() {
                     />
                   </div>
                 </div>
+
+                {editingCofrinho?.transacaoAplicacaoId && (
+                  <p className="text-xs text-muted-foreground">
+                    A aplicação saiu de um caixa, então valor e data ficam fixos. Para mudar o valor, use Aporte (negativo para retirar).
+                  </p>
+                )}
+
+                {!editingCofrinho && (
+                  <div className="space-y-2">
+                    <Label>Sair do caixa</Label>
+                    <Select value={cofrinhoCaixaId} onValueChange={setCofrinhoCaixaId}>
+                      <SelectTrigger aria-label="Sair do caixa">
+                        <SelectValue placeholder="Selecione o caixa" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {caixasParaLancar(caixas).map((c) => (
+                          <SelectItem key={c.id} value={c.id}>{c.nome}</SelectItem>
+                        ))}
+                        <SelectItem value={SEM_CAIXA}>Nenhum (já estava aplicado)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
                 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {cofrinhoFormData.tipo === 'cdi' && (
@@ -1504,19 +1622,31 @@ export default function CaixasManager() {
                                 variant="ghost"
                                 size="sm"
                                 type="button"
+                                aria-label={`Excluir ${aporte.valor >= 0 ? 'aporte' : 'retirada'} de ${aporte.data.split('-').reverse().join('/')}`}
                                 onClick={async () => {
-                                  if (!(await confirm('Excluir este aporte?'))) return;
-                                  const novoSaldo = editingCofrinho.saldo - aporte.valor;
-                                  const novosAportes = [...(editingCofrinho.aportes || [])];
-                                  novosAportes.splice(index, 1);
-                                  const atualizado: Cofrinho = {
-                                    ...editingCofrinho,
-                                    saldo: novoSaldo,
-                                    aportes: novosAportes,
-                                  };
+                                  let plano;
+                                  try {
+                                    plano = planejarDesfazerAporte(editingCofrinho, index, transacoes, caixas);
+                                  } catch (erro) {
+                                    toast.error(erro instanceof ErroDeInvestimento ? erro.message : 'Não foi possível desfazer.');
+                                    return;
+                                  }
+                                  const nomeCaixa = plano.transacao ? caixas.find(c => c.id === plano.transacao!.caixaId)?.nome : undefined;
+                                  const tipo = aporte.valor >= 0 ? 'aporte' : 'retirada';
+                                  const aviso = plano.transacao
+                                    ? `Excluir esta ${tipo}? O lançamento de R$ ${plano.transacao.valor.toFixed(2).replace('.', ',')} em ${nomeCaixa ?? 'seu caixa'} também será apagado.`
+                                    : `Excluir esta ${tipo}? Nenhum caixa é alterado.`;
+                                  if (!(await confirm(aviso))) return;
+                                  const atualizado = plano.cofrinho;
                                   await saveCofrinho(atualizado);
                                   setCofrinhos(prev => prev.map(c => c.id === atualizado.id ? atualizado : c));
-                                  handleEditCofrinho(atualizado);
+                                  // Só atualiza a edição se ela ainda estiver aberta (não reabre o modal).
+                                  setEditingCofrinho(prev => (prev && prev.id === atualizado.id ? atualizado : prev));
+                                  if (plano.transacao) await deleteTransacao(plano.transacao.id);
+                                  if (plano.movimentoId && currentUser?.uid) {
+                                    const svc = await import('../services/firebaseService');
+                                    await svc.deleteCofrinhoMovimento(currentUser.uid, atualizado.id, plano.movimentoId, aporte.data.slice(0, 7)).catch(() => undefined);
+                                  }
                                 }}
                                 className="h-6 w-6 p-0 text-red-500 hover:text-red-700 hover:bg-red-50"
                               >
@@ -1556,7 +1686,7 @@ export default function CaixasManager() {
           {cofrinhos.map((cofrinho) => {
             const cdiCalc = computeCdiRendimento(cofrinho);
             const mostrarIOF = cofrinho.tipo === 'cdi' && (() => {
-              const base = cofrinho.dataAplicacao || new Date().toISOString().slice(0,10);
+              const base = cofrinho.dataAplicacao || hojeEmBrasilia();
               const days = Math.max(0, Math.floor((new Date().getTime() - new Date(base + 'T00:00:00').getTime())/86400000));
               return days < 30;
             })();
@@ -1657,6 +1787,7 @@ export default function CaixasManager() {
                         variant="outline"
                         size="sm"
                         onClick={() => handleDeleteCofrinho(cofrinho.id)}
+                        aria-label={`Excluir investimento ${cofrinho.nome}`}
                         className="text-red-600 hover:text-red-700"
                       >
                         <Trash2 className="h-4 w-4" />
@@ -1677,7 +1808,7 @@ export default function CaixasManager() {
               <p className="text-muted-foreground text-center mb-4">
                 Crie cofrinhos para organizar seus investimentos com rendimento automático.
               </p>
-              <Button onClick={() => setIsCofrinhoDialogOpen(true)}>
+              <Button onClick={() => { resetCofrinhoForm(); setIsCofrinhoDialogOpen(true); }}>
                 <Plus className="h-4 w-4 mr-2" />
                 Criar primeiro cofrinho
               </Button>
@@ -1789,9 +1920,58 @@ export default function CaixasManager() {
           <Input type="number" step="0.01" value={aporteValor} onChange={(e) => setAporteValor(e.target.value)} placeholder="0.00" required />
         </div>
       </div>
+      <div className="space-y-2">
+        <Label>{aporteValor.trim().startsWith('-') ? 'Voltar para o caixa' : 'Sair do caixa'}</Label>
+        <Select value={aporteCaixaId} onValueChange={setAporteCaixaId}>
+          <SelectTrigger aria-label="Caixa do aporte">
+            <SelectValue placeholder="Selecione o caixa" />
+          </SelectTrigger>
+          <SelectContent>
+            {caixasParaLancar(caixas).map((c) => (
+              <SelectItem key={c.id} value={c.id}>{c.nome}</SelectItem>
+            ))}
+            <SelectItem value={SEM_CAIXA}>Nenhum (não mexer em caixa)</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
       <DialogFooter>
         <Button variant="outline" onClick={() => setIsAporteOpen(false)}>Cancelar</Button>
-        <Button onClick={confirmarAporte} disabled={!aporteData || !aporteValor}>Confirmar</Button>
+        <Button onClick={confirmarAporte} disabled={!aporteData || !aporteValor || isSalvandoAporte}>Confirmar</Button>
+      </DialogFooter>
+    </DialogContent>
+  </Dialog>
+
+  {/* Excluir investimento com saldo */}
+  <Dialog open={!!cofrinhoExcluindo} onOpenChange={(aberto) => { if (!aberto) setCofrinhoExcluindo(null); }}>
+    <DialogContent>
+      <DialogHeader>
+        <DialogTitle>Excluir {cofrinhoExcluindo?.nome}</DialogTitle>
+        <DialogDescription>
+          Este investimento ainda tem {cofrinhoExcluindo ? `R$ ${formatBR2.format(saldoAtualDoCofrinho(cofrinhoExcluindo))}` : ''}. Para onde vai esse dinheiro?
+        </DialogDescription>
+      </DialogHeader>
+      <div className="space-y-2">
+        <Label>Voltar para o caixa</Label>
+        <Select value={resgateCaixaId} onValueChange={setResgateCaixaId}>
+          <SelectTrigger aria-label="Caixa do resgate">
+            <SelectValue placeholder="Selecione o caixa" />
+          </SelectTrigger>
+          <SelectContent>
+            {caixasParaLancar(caixas).map((c) => (
+              <SelectItem key={c.id} value={c.id}>{c.nome}</SelectItem>
+            ))}
+            <SelectItem value={SEM_CAIXA}>Nenhum (o dinheiro saiu por fora)</SelectItem>
+          </SelectContent>
+        </Select>
+        {resgateCaixaId === SEM_CAIXA && (
+          <p className="text-xs text-muted-foreground">O valor deixa de aparecer no sistema.</p>
+        )}
+      </div>
+      <DialogFooter>
+        <Button variant="outline" onClick={() => setCofrinhoExcluindo(null)}>Cancelar</Button>
+        <Button variant="destructive" onClick={confirmarExclusaoCofrinho} disabled={isExcluindoCofrinho}>
+          {isExcluindoCofrinho ? 'Excluindo...' : 'Excluir'}
+        </Button>
       </DialogFooter>
     </DialogContent>
   </Dialog>

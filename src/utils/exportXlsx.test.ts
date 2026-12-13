@@ -30,6 +30,7 @@ const payload = (over: Partial<ExportPayload> = {}): ExportPayload => ({
   cartoes: [],
   gastosFixos: [],
   cofrinhos: [],
+  cdiAnual: 13.65,
   ...over,
 });
 

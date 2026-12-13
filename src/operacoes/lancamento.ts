@@ -3,16 +3,15 @@
  *
  * Reproduz `handleSubmit` de TransacoesManager:
  *   1. bloqueia se o saldo do caixa no mês ficaria negativo;
- *   2. atualiza o `saldo` legado do caixa;
- *   3. grava a transação;
- *   4. numa saída, cria a dívida esporádica já paga ("Adicionar à lista de
- *      dívidas" vem marcado por padrão na tela) — é ela que alimenta o card de
- *      Dívidas Esporádicas e o gráfico por categoria.
+ *   2. grava a transação (o saldo do caixa sai das transações, não é gravado).
+ *
+ * Uma saída não cria mais a "dívida esporádica" gêmea: o gasto esporádico é
+ * calculado direto das transações (utils/esporadicos).
  *
  * O plano é calculado por uma função pura e gravado depois, para que o cálculo
  * possa ser testado sem banco.
  */
-import type { Caixa, Divida, Transacao } from '../App';
+import type { Caixa, Transacao } from '../App';
 import { caixaSaldoNoMes } from '../utils/cofrinhoCalculations';
 import { periodoDe } from '../utils/datas';
 
@@ -28,16 +27,12 @@ export interface PedidoLancamento {
   hora: string;
   /** Padrão: true, como na tela. */
   incluirNoDashboard?: boolean;
-  /** Padrão: true nas saídas, como na tela. Ignorado nas entradas. */
-  adicionarDivida?: boolean;
 }
 
 export interface PlanoLancamento {
   transacao: Transacao;
-  /** O caixa com o `saldo` legado já atualizado. */
+  /** O caixa do lançamento. */
   caixa: Caixa;
-  /** A dívida esporádica, quando a saída entra na lista de dívidas. */
-  divida?: Divida;
   /** Saldo do caixa no mês depois do lançamento. */
   saldoDepois: number;
 }
@@ -87,36 +82,14 @@ export const planejarLancamento = (
     ignorarDashboard: !(pedido.incluirNoDashboard ?? true),
   };
 
-  const adicionarDivida = tipo === 'saida' && (pedido.adicionarDivida ?? true);
-  const divida = adicionarDivida
-    ? ({
-        id: gerarId(),
-        descricao: transacao.descricao,
-        valorTotal: valor,
-        valorPago: valor,
-        parcelas: 1,
-        parcelasPagas: 1,
-        valorParcela: valor,
-        dataVencimento: data,
-        tipo: 'total',
-        categoria: categoria ?? '',
-        criadaViaTransacao: true,
-        pago: true,
-      } as unknown as Divida)
-    : undefined;
-
-  return { transacao, caixa: { ...caixa, saldo: saldoDepois }, divida, saldoDepois };
+  return { transacao, caixa, saldoDepois };
 };
 
 export interface GravadorDeLancamento {
-  saveCaixa: (caixa: Caixa) => Promise<void>;
   saveTransacao: (transacao: Transacao) => Promise<void>;
-  saveDivida: (divida: Divida) => Promise<void>;
 }
 
-/** Grava o plano na mesma ordem da tela. */
+/** Grava o plano. */
 export const executarLancamento = async (plano: PlanoLancamento, gravar: GravadorDeLancamento) => {
-  await gravar.saveCaixa(plano.caixa);
   await gravar.saveTransacao(plano.transacao);
-  if (plano.divida) await gravar.saveDivida(plano.divida);
 };

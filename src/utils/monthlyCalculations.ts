@@ -1,4 +1,4 @@
-import { Divida, CompraCartao, CartaoCredito } from '../App';
+import { Divida, CompraCartao, CartaoCredito, Transacao } from '../App';
 import { parseYYYYMM, parseYYYYMMDDtoYM, ymToIndex } from './datas';
 
 // Reexportados por compatibilidade: a definição única vive em ./datas.
@@ -176,6 +176,93 @@ export const getMonthlyPaid = (d: DividaOuCompra, transacoes: any[], selectedMon
   
   // Caso contrário, retornar o valor pago (pagamento parcial)
   return valorPago;
+};
+
+/**
+ * Parcela de uma compra de cartão que cai no mês (à vista conta como parcela
+ * única). Paga ou não, é gasto do mês: quitar a fatura não tira a compra da
+ * conta. A diferença de arredondamento vai na última parcela.
+ */
+export const parcelaDaCompraNoMes = (
+  c: CompraCartao,
+  mes: string
+): { idx: number; valor: number; paga: boolean } | null => {
+  if (!c.startMonth) return null;
+  const { y, m } = parseYYYYMM(mes);
+  const [sy, sm] = c.startMonth.split('-').map(Number);
+  const idx = ymToIndex(y, m) - ymToIndex(sy, sm);
+  const total = c.parcelas || 1;
+  if (idx < 0 || idx >= total) return null;
+  const base = c.valorParcela || c.valorTotal / total;
+  const delta = Math.round(c.valorTotal * 100) - Math.round(base * 100) * total;
+  const valor = Math.round((base + (idx === total - 1 ? delta / 100 : 0)) * 100) / 100;
+  return { idx, valor, paga: idx < (c.parcelasPagas || 0) };
+};
+
+/** Total do cartão no mês: soma das parcelas que caem nele, à vista incluída. */
+export const totalCartaoNoMes = (compras: CompraCartao[], mes: string): number =>
+  compras.reduce((s, c) => s + (parcelaDaCompraNoMes(c, mes)?.valor || 0), 0);
+
+const mesDoIndice = (i: number) => `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`;
+
+/**
+ * Quanto já foi pago de cada compra de cartão. Pagar a fatura grava um
+ * lançamento (referenceCardId + referencePeriod), não mexe na compra; então a
+ * parte paga de cada fatura é repartida entre as parcelas daquele mês. Vale o
+ * maior entre isso e o que a própria compra registra (dados antigos).
+ */
+export const pagoDasCompras = (compras: CompraCartao[], transacoes: Transacao[] = []): Map<string, number> => {
+  const chave = (cardId: string, mes: string) => `${cardId}|${mes}`;
+  const pagoNaFatura = new Map<string, number>();
+  transacoes.forEach((t) => {
+    if (t.tipo !== 'saida' || !t.referenceCardId || !t.referencePeriod) return;
+    const k = chave(t.referenceCardId, t.referencePeriod);
+    pagoNaFatura.set(k, (pagoNaFatura.get(k) || 0) + (t.valor || 0));
+  });
+
+  const parcelasDe = (c: CompraCartao) => {
+    if (!c.startMonth) return [];
+    const [sy, sm] = c.startMonth.split('-').map(Number);
+    const inicio = ymToIndex(sy, sm);
+    return Array.from({ length: c.parcelas || 1 }, (_, i) => {
+      const mes = mesDoIndice(inicio + i);
+      return { mes, valor: parcelaDaCompraNoMes(c, mes)?.valor || 0 };
+    });
+  };
+
+  const totalDaFatura = new Map<string, number>();
+  compras.forEach((c) =>
+    parcelasDe(c).forEach(({ mes, valor }) => {
+      const k = chave(c.cardId, mes);
+      totalDaFatura.set(k, (totalDaFatura.get(k) || 0) + valor);
+    })
+  );
+
+  const resultado = new Map<string, number>();
+  compras.forEach((c) => {
+    const total = c.valorTotal || 0;
+    const n = c.parcelas || 1;
+    const pelaFatura = parcelasDe(c).reduce((s, { mes, valor }) => {
+      const k = chave(c.cardId, mes);
+      const fatura = totalDaFatura.get(k) || 0;
+      const fracao = fatura > 0 ? Math.min(1, (pagoNaFatura.get(k) || 0) / fatura) : 0;
+      return s + valor * fracao;
+    }, 0);
+    const peloRegistro = Math.max(c.valorPago || 0, (c.parcelasPagas || 0) * (c.valorParcela || total / n));
+    resultado.set(c.id, Math.min(total, Math.round(Math.max(pelaFatura, peloRegistro) * 100) / 100));
+  });
+  return resultado;
+};
+
+/**
+ * Quanto do limite do cartão está tomado: o que falta pagar de todas as compras
+ * dele, como num cartão de verdade. Pagar a fatura libera o limite.
+ */
+export const limiteUsadoDoCartao = (cardId: string, compras: CompraCartao[], transacoes: Transacao[] = []): number => {
+  const doCartao = compras.filter((c) => c.cardId === cardId);
+  const pagos = pagoDasCompras(doCartao, transacoes);
+  const usado = doCartao.reduce((s, c) => s + Math.max(0, (c.valorTotal || 0) - (pagos.get(c.id) || 0)), 0);
+  return Math.round(usado * 100) / 100;
 };
 
 // Função para mapear compras de cartão como dívidas

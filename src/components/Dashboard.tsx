@@ -4,9 +4,11 @@ import { Input } from './ui/input';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, PieChart, Pie, Cell, ResponsiveContainer, LabelList } from 'recharts';
 import { useFinanceiro } from '../App';
 import { TrendingUp, TrendingDown, Wallet, CreditCard, PiggyBank, Percent, ArrowUpCircle, Target, LayoutDashboard } from 'lucide-react';
-import { getMonthlyDue, mapPurchasesAsDividas, getDividasDoMes } from '../utils/monthlyCalculations';
+import { getMonthlyDue, getDividasDoMes, totalCartaoNoMes } from '../utils/monthlyCalculations';
+import { totaisDosGastosFixos, valorDoGastoFixoNoMes } from '../utils/pagamentosFixos';
 import { corPorSinal } from '../utils/formato';
 import { periodoDe } from '../utils/datas';
+import { gastosEsporadicosDoMes } from '../utils/esporadicos';
 import { caixasDoMes } from '../utils/caixasArquivados';
 import {
   initialForMonth as initialForMonthShared,
@@ -26,9 +28,9 @@ export default function Dashboard() {
     gastosFixos,
     dividas,
     cofrinhos,
-    cartoes,
     comprasCartao,
     receitasPrevistas,
+    cdiAnual,
     // O mês vem do contexto: trocar aqui vale para todas as telas.
     selectedMonth,
     setSelectedMonth,
@@ -73,7 +75,7 @@ export default function Dashboard() {
     return sum + (inicial + totalMes);
   }, 0);
 
-  const totalCofrinhos = cofrinhos.reduce((sum, cofrinho) => sum + (cofrinho.tipo === 'cdi' ? computeCdiSaldoLiquido(cofrinho) : cofrinho.saldo), 0);
+  const totalCofrinhos = cofrinhos.reduce((sum, cofrinho) => sum + (cofrinho.tipo === 'cdi' ? computeCdiSaldoLiquido(cofrinho, cdiAnual) : cofrinho.saldo), 0);
   // Total em Caixas: apenas caixas, sem cofrinhos
   const totalCaixas = totalCaixasSomenteCaixas;
   
@@ -81,11 +83,11 @@ export default function Dashboard() {
   const totalInvestimentos = totalCofrinhos;
   
   // Rendimentos mensais (aprox) para exibição de resumo financeiro
-  const totalRendimentoMensal = cofrinhos.reduce((sum, c) => sum + (c.tipo === 'cdi' ? computeCdiRendimentoMensal(c) : (c.rendimentoMensal || 0)), 0);
+  const totalRendimentoMensal = cofrinhos.reduce((sum, c) => sum + (c.tipo === 'cdi' ? computeCdiRendimentoMensal(c, cdiAnual) : (c.rendimentoMensal || 0)), 0);
   // Rendimento total acumulado dos cofrinhos (desde a aplicação)
   const totalRendimentoAcumulado = cofrinhos.reduce((sum, c) => {
     if (c.tipo === 'cdi') {
-      const saldoLiq = computeCdiSaldoLiquido(c);
+      const saldoLiq = computeCdiSaldoLiquido(c, cdiAnual);
       const principal = principalOf(c);
       return sum + Math.max(0, saldoLiq - principal);
     }
@@ -140,30 +142,22 @@ export default function Dashboard() {
   });
 
   // Calcular total de gastos fixos do mês selecionado
-  const totalGastosFixosMes = gastosFixosDoMes.reduce((sum, gasto) => sum + gasto.valor, 0);
+  // Conta que veio maior que o previsto conta pelo que foi pago, como na aba Gastos Fixos.
+  const totalGastosFixosMes = totaisDosGastosFixos(gastosFixosDoMes).total;
 
   // Filtrar dívidas do mês selecionado (mesma lógica do DividasManager)
   const dividasFiltradas = getDividasDoMes(dividas, selectedMonth);
 
-  const comprasCartaoDoMes = mapPurchasesAsDividas(comprasCartao, cartoes, selectedMonth);
-
   const dividasParceladasDoMes = dividasFiltradas.filter((divida) => divida.tipo === 'parcelada');
-  const comprasCartaoParceladasDoMes = comprasCartaoDoMes.filter(
-    (compra) => compra.tipo === 'parcelada' && getMonthlyDue(compra, selectedMonth) > 0
-  );
-  const dividasEsporadicasDoMes = dividasFiltradas.filter((divida) => divida.tipo === 'total');
+  // Esporádicos: saídas não previstas do mês + dívidas "total" cadastradas à mão.
+  const esporadicosDoMes = gastosEsporadicosDoMes(transacoesMesSelecionado, dividasFiltradas, selectedMonth);
 
+  // Cartão: à vista e já quitadas também contam (antes só parceladas em aberto).
+  const totalParcelasCartaoMes = totalCartaoNoMes(comprasCartao, selectedMonth);
   const totalDividasParceladasMes =
     dividasParceladasDoMes.reduce((sum, divida) => sum + getMonthlyDue(divida, selectedMonth), 0) +
-    comprasCartaoParceladasDoMes.reduce((sum, compra) => sum + getMonthlyDue(compra, selectedMonth), 0);
-  const totalParcelasCartaoMes = comprasCartaoParceladasDoMes.reduce(
-    (sum, compra) => sum + getMonthlyDue(compra, selectedMonth),
-    0
-  );
-  const totalDividasEsporadicasMes = dividasEsporadicasDoMes.reduce(
-    (sum, divida) => sum + getMonthlyDue(divida, selectedMonth),
-    0
-  );
+    totalParcelasCartaoMes;
+  const totalDividasEsporadicasMes = esporadicosDoMes.total;
   const totalGastoPrevisto = totalGastosFixosMes + totalDividasParceladasMes;
   const totalGastosMes = totalGastosFixosMes + totalDividasParceladasMes + totalDividasEsporadicasMes;
 
@@ -186,10 +180,8 @@ export default function Dashboard() {
     gastosPorCategoria[categoria] = (gastosPorCategoria[categoria] || 0) + valor;
   };
 
-  gastosFixosDoMes.forEach(g => somarCategoria(g.categoria || 'Sem categoria', g.valor));
-  dividasEsporadicasDoMes.forEach(d =>
-    somarCategoria(d.categoria || 'Esporádicos', getMonthlyDue(d, selectedMonth))
-  );
+  gastosFixosDoMes.forEach(g => somarCategoria(g.categoria || 'Sem categoria', valorDoGastoFixoNoMes(g)));
+  Object.entries(esporadicosDoMes.porCategoria).forEach(([categoria, valor]) => somarCategoria(categoria, valor));
   dividasParceladasDoMes.forEach(d =>
     somarCategoria(d.categoria || 'Parcelados', getMonthlyDue(d, selectedMonth))
   );
@@ -200,17 +192,9 @@ export default function Dashboard() {
     .sort((a, b) => b.value - a.value);
 
   // Dados separados para gráficos de Gastos Esporádicos
-  const gastosEsporadicosPorCategoria = dividasEsporadicasDoMes
-    .reduce((acc, divida) => {
-      const categoria = divida.categoria || 'Esporádicos';
-      acc[categoria] = (acc[categoria] || 0) + getMonthlyDue(divida, selectedMonth);
-      return acc;
-    }, {} as Record<string, number>);
-
-  const dadosGastosEsporadicos = Object.entries(gastosEsporadicosPorCategoria).map(([categoria, valor]) => ({
-    name: categoria,
-    value: valor,
-  }));
+  const dadosGastosEsporadicos = Object.entries(esporadicosDoMes.porCategoria)
+    .map(([categoria, valor]) => ({ name: categoria, value: valor }))
+    .sort((a, b) => b.value - a.value);
 
   const totalGastosCategorias = dadosGastos.reduce((sum, d) => sum + (d.value as number), 0);
 
@@ -332,13 +316,16 @@ export default function Dashboard() {
 
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm">Dívidas Esporádicas Mês</CardTitle>
+            <CardTitle className="text-sm">Gastos Esporádicos do Mês</CardTitle>
             <TrendingDown className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-red-600">
               R$ {totalDividasEsporadicasMes.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
             </div>
+            <p className="text-xs text-muted-foreground mt-1">
+              Quais foram: Transações › filtro “Gastos esporádicos”
+            </p>
           </CardContent>
         </Card>
       </div>
@@ -377,7 +364,7 @@ export default function Dashboard() {
             <div className="space-y-2" style={{ minWidth: '180px', flex: '1 1 auto' }}>
               <div className="flex items-center gap-2">
                 <CreditCard className="h-4 w-4 text-red-600 flex-shrink-0" />
-                <p className="text-sm text-muted-foreground whitespace-nowrap">Parcelas de Cartão do Mês</p>
+                <p className="text-sm text-muted-foreground whitespace-nowrap">Cartão de Crédito do Mês</p>
               </div>
               <p className="text-xl font-semibold text-red-600">
                 R$ {totalParcelasCartaoMes.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
@@ -624,8 +611,8 @@ export default function Dashboard() {
           
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-4">
             {cofrinhos.map((cofrinho) => {
-              const saldoMostrar = cofrinho.tipo === 'cdi' ? computeCdiSaldoLiquido(cofrinho) : cofrinho.saldo;
-              const rendimentoMesMostrar = cofrinho.tipo === 'cdi' ? computeCdiRendimentoMensal(cofrinho) : (cofrinho.rendimentoMensal || 0);
+              const saldoMostrar = cofrinho.tipo === 'cdi' ? computeCdiSaldoLiquido(cofrinho, cdiAnual) : cofrinho.saldo;
+              const rendimentoMesMostrar = cofrinho.tipo === 'cdi' ? computeCdiRendimentoMensal(cofrinho, cdiAnual) : (cofrinho.rendimentoMensal || 0);
               return (
                 <Card key={cofrinho.id} className="relative">
                   <CardContent className="p-4">

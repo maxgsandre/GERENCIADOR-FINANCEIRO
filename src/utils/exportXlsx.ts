@@ -1,6 +1,8 @@
 import { utils as XLSXUtils, writeFile as xlsxWriteFile, WorkBook, WorkSheet } from 'xlsx-js-style';
 import { Caixa, Transacao, Divida, ReceitaPrevista, CompraCartao, CartaoCredito, GastoFixo, Cofrinho } from '../App';
-import { getDividasDoMes, getMonthlyDue, parseYYYYMM, ymToIndex } from './monthlyCalculations';
+import { getDividasDoMes, getMonthlyDue, parcelaDaCompraNoMes } from './monthlyCalculations';
+import { totaisDosGastosFixos, valorDoGastoFixoNoMes } from './pagamentosFixos';
+import { gastosEsporadicosDoMes } from './esporadicos';
 import { caixasDoMes } from './caixasArquivados';
 import {
   caixaSaldoNoMes,
@@ -40,6 +42,8 @@ export interface ExportPayload {
   cartoes: CartaoCredito[];
   gastosFixos: GastoFixo[];
   cofrinhos: Cofrinho[];
+  /** CDI anual em uso (o do contexto do app). */
+  cdiAnual: number;
 }
 
 const parseYM = (ym: string) => ym.split('-').map(Number) as [number, number];
@@ -373,7 +377,7 @@ function buildResumo(opts: {
 // ---------------------------------------------------------------------------
 
 export function buildWorkbook(payload: ExportPayload) {
-  const { month, caixas, transacoes, dividas, receitasPrevistas, comprasCartao, cartoes, gastosFixos, cofrinhos } = payload;
+  const { month, caixas, transacoes, dividas, receitasPrevistas, comprasCartao, cartoes, gastosFixos, cofrinhos, cdiAnual } = payload;
   const [ano, mes] = parseYM(month);
   const rotuloMes = nomeDoMes(month);
   const nomeCaixa = (id: string) => caixas.find(c => c.id === id)?.nome || id;
@@ -396,20 +400,34 @@ export function buildWorkbook(payload: ExportPayload) {
 
   const dividasMes = getDividasDoMes(dividas, month);
   const parceladasMes = dividasMes.filter(d => d.tipo === 'parcelada');
-  const esporadicasMes = dividasMes.filter(d => d.tipo === 'total');
+  // Esporádicos: saídas não previstas + dívidas "total" cadastradas à mão. As
+  // saídas entram na aba de dívidas como linhas já pagas, no dia em que saíram.
+  const esporadicosMes = gastosEsporadicosDoMes(transacoesMes, dividasMes, month);
+  const esporadicasMes: Divida[] = [
+    ...esporadicosMes.dividas,
+    ...esporadicosMes.transacoes.map(
+      (t): Divida => ({
+        id: t.id,
+        descricao: t.descricao,
+        categoria: t.categoria,
+        tipo: 'total',
+        valorTotal: t.valor,
+        valorPago: t.valor,
+        valorParcela: t.valor,
+        parcelas: 1,
+        parcelasPagas: 1,
+        dataVencimento: t.data,
+        periodo: month,
+        pago: true,
+      })
+    ),
+  ];
 
-  const { y: selY, m: selM } = parseYYYYMM(month);
+  // Mesma conta do Dashboard: à vista e já quitadas também são gasto do mês.
   const parcelasCartaoMes = comprasCartao
     .map(c => {
-      const [sy, sm] = c.startMonth.split('-').map(Number);
-      const idx = ymToIndex(selY, selM) - ymToIndex(sy, sm);
-      const total = c.parcelas || 1;
-      if (idx < 0 || idx >= total) return null;
-      if ((c.parcelasPagas || 0) >= total) return null;
-      const base = c.valorParcela || c.valorTotal / total;
-      const delta = Math.round(c.valorTotal * 100) - Math.round(base * 100) * total;
-      const valorParcelaMes = base + (idx === total - 1 ? delta / 100 : 0);
-      return { compra: c, idx, valorParcelaMes, paga: idx < (c.parcelasPagas || 0) };
+      const parcela = parcelaDaCompraNoMes(c, month);
+      return parcela ? { compra: c, idx: parcela.idx, valorParcelaMes: parcela.valor, paga: parcela.paga } : null;
     })
     .filter((x): x is NonNullable<typeof x> => x !== null)
     .sort((a, b) => a.compra.descricao.localeCompare(b.compra.descricao));
@@ -417,15 +435,15 @@ export function buildWorkbook(payload: ExportPayload) {
   const totalParceladas = parceladasMes.reduce((s, d) => s + getMonthlyDue(d, month), 0);
   const totalEsporadicas = esporadicasMes.reduce((s, d) => s + getMonthlyDue(d, month), 0);
   const totalCartaoMes = parcelasCartaoMes.reduce((s, p) => s + p.valorParcelaMes, 0);
-  const totalGastosFixosMes = gastosFixosMes.reduce((s, g) => s + g.valor, 0);
+  const totalGastosFixosMes = totaisDosGastosFixos(gastosFixosMes).total;
   const totalReceitasMes = receitasMes.reduce((s, r) => s + r.valor, 0);
   const totalGastosMes = totalGastosFixosMes + totalParceladas + totalCartaoMes + totalEsporadicas;
 
   // Caixas arquivados ficam de fora do mês em que foram arquivados em diante.
   const caixasVisiveis = caixasDoMes(caixas, month, transacoes);
   const totalEmCaixas = caixasVisiveis.reduce((s, c) => s + caixaSaldoNoMes(c, month, transacoes), 0);
-  const totalInvestido = cofrinhos.reduce((s, c) => s + cofrinhoSaldo(c), 0);
-  const rendimentoAcumulado = cofrinhos.reduce((s, c) => s + cofrinhoRendimentoAcumulado(c), 0);
+  const totalInvestido = cofrinhos.reduce((s, c) => s + cofrinhoSaldo(c, cdiAnual), 0);
+  const rendimentoAcumulado = cofrinhos.reduce((s, c) => s + cofrinhoRendimentoAcumulado(c, cdiAnual), 0);
 
   // Dívidas em aberto: soma do que falta pagar em cada parcela ainda ativa, de
   // qualquer mês. Nunca usa valorTotal, que é repetido em todas as parcelas da
@@ -444,7 +462,7 @@ export function buildWorkbook(payload: ExportPayload) {
   const somaCategoria = (categoria: string, valor: number) => {
     gastosPorCategoria[categoria] = (gastosPorCategoria[categoria] || 0) + valor;
   };
-  gastosFixosMes.forEach(g => somaCategoria(g.categoria || 'Sem categoria', g.valor));
+  gastosFixosMes.forEach(g => somaCategoria(g.categoria || 'Sem categoria', valorDoGastoFixoNoMes(g)));
   esporadicasMes.forEach(d => somaCategoria(d.categoria || 'Esporádicos', getMonthlyDue(d, month)));
   parceladasMes.forEach(d => somaCategoria(d.categoria || 'Parcelados', getMonthlyDue(d, month)));
   if (totalCartaoMes > 0) somaCategoria('Cartão de Crédito', totalCartaoMes);
@@ -681,13 +699,13 @@ export function buildWorkbook(payload: ExportPayload) {
       { label: 'Aplicado', width: 16, type: 'money', total: true, value: c => principalOf(c) },
       {
         label: 'Rendimento', width: 16, type: 'money', total: true,
-        value: c => cofrinhoRendimentoAcumulado(c), color: () => COLORS.positive,
+        value: c => cofrinhoRendimentoAcumulado(c, cdiAnual), color: () => COLORS.positive,
       },
       {
         label: 'Rend. mensal aprox.', width: 19, type: 'money', total: true,
-        value: c => (c.tipo === 'cdi' ? computeCdiRendimentoMensal(c) : (c.rendimentoMensal || 0)),
+        value: c => (c.tipo === 'cdi' ? computeCdiRendimentoMensal(c, cdiAnual) : (c.rendimentoMensal || 0)),
       },
-      { label: 'Saldo atual', width: 17, type: 'money', total: true, value: c => cofrinhoSaldo(c) },
+      { label: 'Saldo atual', width: 17, type: 'money', total: true, value: c => cofrinhoSaldo(c, cdiAnual) },
     ],
     rows: cofrinhos,
     emptyMessage: 'Nenhum cofrinho cadastrado.',

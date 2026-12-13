@@ -11,9 +11,9 @@ import {
   writeBatch
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
-import { periodoDe } from '../utils/datas';
+import { periodoDe, hojeEmBrasilia } from '../utils/datas';
 import { User } from 'firebase/auth';
-import { Caixa, Transacao, GastoFixo, Divida, Cofrinho, Categoria, ReceitaPrevista, CartaoCredito, CompraCartao } from '../App';
+import { Caixa, Transacao, GastoFixo, Divida, Cofrinho, Categoria, ReceitaPrevista, CartaoCredito, CompraCartao, Configuracoes } from '../App';
 
 // Função para criar documento do usuário
 export const createUserDocument = async (user: User) => {
@@ -65,8 +65,8 @@ const initializeUserData = async (userId: string) => {
         descricao: 'Salário Principal', 
         valor: 0, 
         recebido: false, 
-        dataVencimento: new Date().toISOString().split('T')[0],
-        periodo: new Date().toISOString().slice(0, 7), // YYYY-MM
+        dataVencimento: hojeEmBrasilia(),
+        periodo: hojeEmBrasilia().slice(0, 7), // YYYY-MM
         diaVencimento: 5
       },
     ]
@@ -727,6 +727,16 @@ export const subscribeToCofrinhos = (userId: string, callback: (cofrinhos: Cofri
     callback(cofrinhos);
   });
 };
+
+// Configurações do usuário (users/{uid}/configuracoes/geral)
+export const saveConfiguracoes = async (userId: string, parcial: Configuracoes) => {
+  await setDoc(doc(db, 'users', userId, 'configuracoes', 'geral'), parcial, { merge: true });
+};
+
+export const subscribeToConfiguracoes = (userId: string, callback: (config: Configuracoes) => void) =>
+  onSnapshot(doc(db, 'users', userId, 'configuracoes', 'geral'), (snap) => {
+    callback(snap.exists() ? (snap.data() as Configuracoes) : {});
+  });
 
 // Funções para Categorias
 export const saveCategoria = async (userId: string, categoria: Categoria) => {
@@ -1567,6 +1577,15 @@ export const saveCofrinhoMovimento = async (
   const payload: any = { ...movimento, periodo };
   Object.keys(payload).forEach((k) => { if (payload[k] === undefined) delete payload[k]; });
   await setDoc(doc(db, 'users', userId, 'cofrinhos', cofrinhoId, 'movimentos', periodo, 'itens', movimento.id), payload);
+};
+
+export const deleteCofrinhoMovimento = async (
+  userId: string,
+  cofrinhoId: string,
+  movimentoId: string,
+  periodo: string
+) => {
+  await deleteDoc(doc(db, 'users', userId, 'cofrinhos', cofrinhoId, 'movimentos', periodo, 'itens', movimentoId));
 };
 
 export const subscribeCofrinhoMovimentos = (

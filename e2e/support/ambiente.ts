@@ -31,5 +31,6 @@ export const ESPERADO = {
   gastosFixos: 1200 + 99.9,
   /** A parcela de setembro, única ativa da dívida. */
   dividasParceladas: 500,
-  dividasEsporadicas: 80,
+  /** A dívida "Mercadinho" (80) + a saída "Mercado" (350,50), que não estava prevista. */
+  dividasEsporadicas: 80 + 350.5,
 };

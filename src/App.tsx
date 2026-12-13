@@ -18,13 +18,20 @@ import LoadingSpinner from './components/LoadingSpinner';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { Toaster } from './components/ui/sonner';
 import { ConfirmProvider } from './contexts/ConfirmContext';
+import { CDI_ANUAL_PADRAO } from './utils/cofrinhoCalculations';
+import { hojeEmBrasilia } from './utils/datas';
 import * as firebaseService from './services/firebaseService';
 
 // Types para os dados financeiros
 export interface Caixa {
   id: string;
   nome: string;
-  saldo: number;
+  /**
+   * Legado: saldo que as telas antigas atualizavam à mão. Não é mais lido nem
+   * gravado; o saldo do caixa vem só de `initialByMonth` + transações
+   * (`caixaSaldoNoMes`). Fica opcional porque documentos antigos ainda o têm.
+   */
+  saldo?: number;
   tipo: 'conta_corrente' | 'poupanca' | 'carteira' | 'investimento';
   // Valor inicial por mês (YYYY-MM -> valor inicial). Usado para calcular saldo final do mês.
   initialByMonth?: Record<string, number>;
@@ -51,6 +58,8 @@ export interface Transacao {
   /** Cartão cuja fatura esta transação paga, e a competência da fatura. */
   referenceCardId?: string;
   referencePeriod?: string;
+  /** Receita prevista que esta transação recebeu (desde dez/2026). */
+  receitaId?: string;
 }
 
 export interface GastoFixo {
@@ -74,6 +83,19 @@ export interface Pagamento {
   data: string;
   hora?: string;
   descricao?: string;
+  /** Saída que pagou (desde dez/2026). Excluir um apaga o outro. */
+  transacaoId?: string;
+}
+
+/** Aporte (valor positivo) ou retirada (negativo) de um cofrinho. */
+export interface AporteCofrinho {
+  data: string;
+  hora?: string;
+  valor: number;
+  /** Transação no caixa, quando o movimento passou por um caixa. */
+  transacaoId?: string;
+  /** Documento em cofrinhos/{id}/movimentos. */
+  movimentoId?: string;
 }
 
 export interface Divida {
@@ -110,7 +132,9 @@ export interface Cofrinho {
   tipo?: 'cdi' | 'manual';
   dataAplicacao?: string; // YYYY-MM-DD
   valorAplicado?: number; // aporte inicial
-  aportes?: { data: string; hora?: string; valor: number }[]; // aportes adicionais
+  aportes?: AporteCofrinho[]; // aportes adicionais
+  /** Saída do caixa que fez a aplicação inicial, quando houve. */
+  transacaoAplicacaoId?: string;
   percentualCDI?: number; // somente quando tipo = 'cdi'
   rendimentoMensal?: number; // legado; manter para compatibilidade visual
   dataCriacao: string;
@@ -160,6 +184,14 @@ export interface CompraCartao {
   startDay?: number;
 }
 
+/** Configurações do usuário, em users/{uid}/configuracoes/geral. */
+export interface Configuracoes {
+  /** CDI anual (% a.a.) usado no rendimento dos cofrinhos CDI. */
+  cdiAnual?: number;
+  /** Quando o CDI foi informado (YYYY-MM-DD). */
+  cdiAtualizadoEm?: string;
+}
+
 // Context para dados globais
 export interface FinanceiroContextType {
   caixas: Caixa[];
@@ -180,6 +212,11 @@ export interface FinanceiroContextType {
   setCategorias: React.Dispatch<React.SetStateAction<Categoria[]>>;
   receitasPrevistas: ReceitaPrevista[];
   setReceitasPrevistas: React.Dispatch<React.SetStateAction<ReceitaPrevista[]>>;
+  /** CDI anual em uso: o informado pelo usuário ou CDI_ANUAL_PADRAO. */
+  cdiAnual: number;
+  /** Data em que o usuário informou o CDI; ausente = ainda no valor padrão. */
+  cdiAtualizadoEm?: string;
+  saveCdiAnual: (valor: number) => Promise<void>;
   /** Mês exibido, compartilhado por todas as telas (YYYY-MM). */
   selectedMonth: string;
   setSelectedMonth: React.Dispatch<React.SetStateAction<string>>;
@@ -257,6 +294,7 @@ function AppContent() {
   const [cartoes, setCartoes] = useState<CartaoCredito[]>([]);
   const [comprasCartao, setComprasCartao] = useState<CompraCartao[]>([]);
   const [cofrinhos, setCofrinhos] = useState<Cofrinho[]>([]);
+  const [configuracoes, setConfiguracoes] = useState<Configuracoes>({});
   const [categorias, setCategorias] = useState<Categoria[]>([]);
   const [receitasPrevistas, setReceitasPrevistas] = useState<ReceitaPrevista[]>([]);
   // Mês exibido por Dashboard, Caixas, Dívidas e Gastos Fixos. Fica aqui para
@@ -280,6 +318,7 @@ function AppContent() {
     const unsubscribeGastosFixos = firebaseService.subscribeToGastosFixos(currentUser.uid, setGastosFixos);
     const unsubscribeDividas = firebaseService.subscribeToDividas(currentUser.uid, setDividas);
     const unsubscribeCofrinhos = firebaseService.subscribeToCofrinhos(currentUser.uid, setCofrinhos);
+    const unsubscribeConfiguracoes = firebaseService.subscribeToConfiguracoes(currentUser.uid, setConfiguracoes);
     const unsubscribeCategorias = firebaseService.subscribeToCategorias(currentUser.uid, setCategorias);
     const unsubscribeReceitasPrevistas = firebaseService.subscribeToReceitasPrevistas(currentUser.uid, setReceitasPrevistas);
     const unsubscribeCards = (firebaseService as any).subscribeToCreditCards ? (firebaseService as any).subscribeToCreditCards(currentUser.uid, setCartoes) : () => {};
@@ -292,6 +331,7 @@ function AppContent() {
       unsubscribeGastosFixos();
       unsubscribeDividas();
       unsubscribeCofrinhos();
+      unsubscribeConfiguracoes();
       unsubscribeCategorias();
       unsubscribeReceitasPrevistas();
       unsubscribeCards();
@@ -418,6 +458,11 @@ function AppContent() {
     }
   };
 
+  const saveCdiAnual = async (valor: number) => {
+    if (!currentUser) return;
+    await firebaseService.saveConfiguracoes(currentUser.uid, { cdiAnual: valor, cdiAtualizadoEm: hojeEmBrasilia() });
+  };
+
   const saveCofrinho = async (cofrinho: Cofrinho) => {
     if (currentUser) {
       await firebaseService.saveCofrinho(currentUser.uid, cofrinho);
@@ -524,6 +569,9 @@ function AppContent() {
     setCategorias,
     receitasPrevistas,
     setReceitasPrevistas,
+    cdiAnual: configuracoes.cdiAnual ?? CDI_ANUAL_PADRAO,
+    cdiAtualizadoEm: configuracoes.cdiAnual != null ? configuracoes.cdiAtualizadoEm : undefined,
+    saveCdiAnual,
     selectedMonth,
     setSelectedMonth,
     selectedCaixaId,

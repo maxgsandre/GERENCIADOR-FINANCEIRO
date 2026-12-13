@@ -11,21 +11,51 @@ import { Badge } from './ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table';
 import { Trash2, Plus, ArrowUp, ArrowDown, Filter, Tag, Edit, ArrowLeftRight, Search } from 'lucide-react';
 import { Switch } from './ui/switch';
-import { Transacao, useFinanceiro } from '../App';
+import { Cofrinho, Transacao, useFinanceiro } from '../App';
 import CategoriasManager from './CategoriasManager';
 import { caixasDoMes, caixasParaLancar } from '../utils/caixasArquivados';
+import { hojeEmBrasilia, horaEmBrasilia } from '../utils/datas';
+import { ehGastoEsporadico } from '../utils/esporadicos';
+import { PREFIXO_RECEITA_RECEBIDA, ehRecebimentoDa } from '../utils/receitas';
+import { comPagamentoAtualizado, pagamentoDaTransacao, semPagamento } from '../utils/pagamentosFixos';
 
+/**
+ * Aporte e retirada de investimento: desfazer pelo cofrinho, que acerta os dois
+ * lados. Reconhece pelo vínculo gravado no cofrinho (sobrevive a renomear) ou,
+ * nos antigos, pelo nome. Investimento já excluído não trava mais nada.
+ */
+const ehMovimentoDeInvestimento = (t: Transacao, cofrinhos: Cofrinho[]) =>
+  cofrinhos.some(
+    (c) =>
+      c.transacaoAplicacaoId === t.id ||
+      (c.aportes || []).some((a) => a.transacaoId === t.id) ||
+      (/^(Aporte|Retirada) investimento: /.test(t.descricao || '') && (t.descricao || '').endsWith(`: ${c.nome}`))
+  );
+
+/** Lançamento ligado a outra coisa (receita, fatura, investimento): valor e tipo não mudam por aqui. */
+const vinculoQueTravaValor = (t: Transacao, cofrinhos: Cofrinho[]): string | null => {
+  if (t.receitaId || (t.tipo === 'entrada' && (t.descricao || '').startsWith(PREFIXO_RECEITA_RECEBIDA))) {
+    return 'uma receita prevista';
+  }
+  if (t.referenceCardId) return 'uma fatura de cartão';
+  if (ehMovimentoDeInvestimento(t, cofrinhos)) return 'um investimento';
+  return null;
+};
+
+
+type FiltroTipo = 'todos' | 'entrada' | 'saida' | 'esporadico';
 export default function TransacoesManager() {
   const confirm = useConfirm();
   const context = useFinanceiro();
 
-  const { caixas, transacoes, categorias, saveCaixa, saveTransacao, deleteTransacao, saveCategoria, selectedCaixaId, setSelectedCaixaId, dividas, setDividas, saveDivida, deleteDivida, comprasCartao, setComprasCartao, saveCompraCartao } = context;
+  const { caixas, transacoes, categorias, saveTransacao, deleteTransacao, saveCategoria, selectedCaixaId, setSelectedCaixaId, dividas, setDividas, saveDivida, deleteDivida, comprasCartao, setComprasCartao, saveCompraCartao, gastosFixos, saveGastoFixo, receitasPrevistas, cofrinhos } = context;
   
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [editingTransacao, setEditingTransacao] = useState<Transacao | null>(null);
   const [isCategoriaDialogOpen, setIsCategoriaDialogOpen] = useState(false);
-  const [filtroTipo, setFiltroTipo] = useState<'todos' | 'entrada' | 'saida'>('todos');
+  // 'esporadico': só as saídas não previstas, as mesmas do card do Dashboard.
+  const [filtroTipo, setFiltroTipo] = useState<FiltroTipo>('todos');
   const [isMobile, setIsMobile] = useState(false);
 
   // Detectar se é mobile
@@ -97,17 +127,9 @@ export default function TransacoesManager() {
   const [filtroAte, setFiltroAte] = useState('');
   const [filtroDescricao, setFiltroDescricao] = useState('');
   const getDataAtual = () =>
-    new Date()
-      .toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
-      .split('/')
-      .reverse()
-      .join('-');
+    hojeEmBrasilia();
   const getHoraAtual = () =>
-    new Date().toLocaleTimeString('pt-BR', {
-      timeZone: 'America/Sao_Paulo',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+    horaEmBrasilia();
 
   // Preencher automaticamente o período do mês atual APENAS quando vazio (do 1º ao último dia do mês).
   // Antes ia até "hoje", ocultando lançamentos futuros no mesmo mês (ex.: pagamento no dia do vencimento).
@@ -130,7 +152,6 @@ export default function TransacoesManager() {
     }
   }, [filtroDe, filtroAte]);
   const [novaCategoria, setNovaCategoria] = useState('');
-  const [adicionarDivida, setAdicionarDivida] = useState(false);
   const [isTransferDialogOpen, setIsTransferDialogOpen] = useState(false);
   const [isTransferSubmitting, setIsTransferSubmitting] = useState(false);
   const [formData, setFormData] = useState({
@@ -152,14 +173,6 @@ export default function TransacoesManager() {
     hora: getHoraAtual(),
   });
 
-  // Quando o tipo for 'saida', marcar automaticamente "Adicionar à lista de dívidas"
-  useEffect(() => {
-    if (formData.tipo === 'saida') {
-      setAdicionarDivida(true);
-    } else {
-      setAdicionarDivida(false);
-    }
-  }, [formData.tipo]);
 
   const gerarId = () =>
     (typeof crypto !== 'undefined' && (crypto as any).randomUUID)
@@ -227,32 +240,12 @@ export default function TransacoesManager() {
         setIsSubmitting(false);
         return;
       }
-      
-      // Atualizar saldo legado (para compatibilidade, mas o correto é usar initialByMonth)
-      await saveCaixa({ ...caixaAtual, saldo: novoSaldo });
     }
 
+    // Saídas não previstas já contam como gasto esporádico (utils/esporadicos):
+    // não se cria mais a "dívida esporádica" gêmea de cada transação.
     await saveTransacao(novaTransacao);
-    
-    // Se marcado para adicionar à lista de dívidas e for uma saída
-    if (adicionarDivida && formData.tipo === 'saida') {
-      const novaDivida = {
-        id: gerarId(),
-        descricao: formData.descricao,
-        valorTotal: parseFloat(formData.valor.replace(',', '.')),
-        valorPago: parseFloat(formData.valor.replace(',', '.')), // Já foi pago via transação
-        parcelas: 1,
-        parcelasPagas: 1,
-        valorParcela: parseFloat(formData.valor.replace(',', '.')),
-        dataVencimento: formData.data,
-        tipo: 'total' as 'parcelada' | 'total',
-        categoria: formData.categoria,
-        criadaViaTransacao: true, // Flag para identificar origem
-        pago: true, // Marcar como pago
-      };
-      await saveDivida(novaDivida);
-    }
-    
+
     resetForm();
     setIsSubmitting(false);
   };
@@ -290,7 +283,6 @@ export default function TransacoesManager() {
     setIsTransferSubmitting(true);
 
     try {
-      const saldoDestino = getSaldoRealParaData(caixaDestino, transferFormData.data);
       const transferenciaId = gerarId();
       const descricaoBase = transferFormData.descricao.trim() || 'Transferência entre caixas';
       const categoriaTransferencia = 'Transferência entre caixas';
@@ -325,8 +317,6 @@ export default function TransacoesManager() {
         transferenciaDirecao: 'destino',
       };
 
-      await saveCaixa({ ...caixaOrigem, saldo: saldoOrigem - valorTransferencia });
-      await saveCaixa({ ...caixaDestino, saldo: saldoDestino + valorTransferencia });
       await saveTransacao(transacaoSaida);
       await saveTransacao(transacaoEntrada);
       resetTransferForm();
@@ -346,7 +336,6 @@ export default function TransacoesManager() {
       hora: getHoraAtual(),
       incluirNoDashboard: true,
     });
-    setAdicionarDivida(false);
     setIsDialogOpen(false);
     setEditingTransacao(null);
   };
@@ -548,6 +537,10 @@ export default function TransacoesManager() {
   };
 
   const handleDelete = async (transacao: Transacao) => {
+    if (ehMovimentoDeInvestimento(transacao, cofrinhos || [])) {
+      toast.info('Este lançamento é de um investimento. Desfaça em Caixas › Cofrinhos: aporte ou retirada pelo histórico do Editar, a aplicação inicial excluindo o investimento.');
+      return;
+    }
     const mensagemConfirmacao = isTransferencia(transacao)
       ? 'Tem certeza que deseja excluir esta transferência? A saída e a entrada vinculadas serão removidas.'
       : 'Tem certeza que deseja excluir esta transação?';
@@ -560,25 +553,18 @@ export default function TransacoesManager() {
     const transacoesParaExcluir = getTransacoesRelacionadasTransferencia(transacao);
 
     try {
-      for (const transacaoRelacionada of transacoesParaExcluir) {
-        const caixaAtual = caixas.find((caixa) => caixa.id === transacaoRelacionada.caixaId);
-
-        if (caixaAtual) {
-          const saldoAtualizado =
-            transacaoRelacionada.tipo === 'entrada'
-              ? caixaAtual.saldo - transacaoRelacionada.valor
-              : caixaAtual.saldo + transacaoRelacionada.valor;
-
-          await saveCaixa({ ...caixaAtual, saldo: saldoAtualizado });
-        }
-      }
-
       await Promise.all(
         transacoesParaExcluir.map((transacaoRelacionada) => deleteTransacao(transacaoRelacionada.id))
       );
       
       if (!isTransferencia(transacao) && isPagamentoDivida) {
         await reverterDividaInstantaneamente(transacao);
+      }
+
+      // Pagamento de gasto fixo: o gasto volta a ficar em aberto.
+      const pagamentoFixo = pagamentoDaTransacao(gastosFixos || [], transacao);
+      if (pagamentoFixo) {
+        await saveGastoFixo(semPagamento(pagamentoFixo.gasto, pagamentoFixo.pagamento.id));
       }
       
       // Se a transação criou uma dívida automaticamente, apagar a dívida também
@@ -626,7 +612,11 @@ export default function TransacoesManager() {
     if (!formData.caixaId || !formData.valor || !formData.descricao) return;
     setIsSubmitting(true);
 
+    // Parte do que já existia: receitaId, referenceCardId e outros vínculos não
+    // estão no formulário e se perdiam ao salvar.
+    const { periodo: periodoAntigo, ...semPeriodo } = editingTransacao as Transacao & { periodo?: string };
     const transacaoAtualizada: Transacao = {
+      ...semPeriodo,
       id: editingTransacao.id,
       caixaId: formData.caixaId,
       tipo: formData.tipo,
@@ -639,23 +629,6 @@ export default function TransacoesManager() {
     };
 
     const caixaAntiga = caixas.find(c => c.id === editingTransacao.caixaId);
-    if (caixaAntiga) {
-      // Reverter usando saldo real do mês
-      const dataAntiga = new Date(editingTransacao.data + 'T00:00:00');
-      const anoAntigo = dataAntiga.getFullYear();
-      const mesAntigo = dataAntiga.getMonth() + 1;
-      const ymAntigo = `${anoAntigo}-${String(mesAntigo).padStart(2, '0')}`;
-      
-      const valorInicialAntigo = computeInitialForMonth(caixaAntiga, ymAntigo);
-      const totalMesAntigo = monthlyTotalFor(caixaAntiga.id, anoAntigo, mesAntigo);
-      const saldoRealAntigo = valorInicialAntigo + totalMesAntigo;
-      
-      const saldoRevertido = editingTransacao.tipo === 'entrada' 
-        ? saldoRealAntigo - editingTransacao.valor
-        : saldoRealAntigo + editingTransacao.valor;
-      await saveCaixa({ ...caixaAntiga, saldo: saldoRevertido });
-    }
-
     const caixaNova = caixas.find(c => c.id === transacaoAtualizada.caixaId);
     if (caixaNova) {
       // Calcular saldo real do mês usando initialByMonth + transações
@@ -686,11 +659,48 @@ export default function TransacoesManager() {
         setIsSubmitting(false);
         return;
       }
-      
-      await saveCaixa({ ...caixaNova, saldo: saldoAplicado });
     }
 
+    // Recebimento antigo (só pelo nome): grava o vínculo pelo id agora, para
+    // uma mudança de descrição não desligar a receita.
+    if (!transacaoAtualizada.receitaId && editingTransacao.tipo === 'entrada') {
+      const receita = (receitasPrevistas || []).find(
+        (r) => ehRecebimentoDa(r, editingTransacao) && (!r.periodo || r.periodo === editingTransacao.data.slice(0, 7))
+      );
+      if (receita) transacaoAtualizada.receitaId = receita.id;
+    }
+
+    const vinculo = vinculoQueTravaValor(editingTransacao, cofrinhos || []);
+    // Investimento também não muda de nome: é por ele que os antigos são reconhecidos.
+    const mudouNomeDeInvestimento =
+      vinculo === 'um investimento' && transacaoAtualizada.descricao !== editingTransacao.descricao;
+    if (
+      vinculo &&
+      (Math.abs(transacaoAtualizada.valor - editingTransacao.valor) >= 0.005 ||
+        transacaoAtualizada.tipo !== editingTransacao.tipo ||
+        mudouNomeDeInvestimento)
+    ) {
+      toast.error(
+        `Este lançamento é de ${vinculo}: ${vinculo === 'um investimento' ? 'o valor, o tipo e a descrição' : 'o valor e o tipo'} não podem ser mudados aqui. Desfaça pela tela de origem e lance de novo.`
+      );
+      setIsSubmitting(false);
+      return;
+    }
+
+    // Mudou de mês: o documento mora na pasta do mês, então o antigo precisa
+    // sair, senão a transação passa a existir nos dois meses.
+    const mesAntigo = periodoAntigo || editingTransacao.data.slice(0, 7);
+    if (mesAntigo !== transacaoAtualizada.data.slice(0, 7)) {
+      await deleteTransacao(editingTransacao.id);
+    }
     await saveTransacao(transacaoAtualizada);
+
+    // Pagamento de gasto fixo: o pagamento acompanha valor, data e hora.
+    const pagamentoFixo = pagamentoDaTransacao(gastosFixos || [], editingTransacao);
+    if (pagamentoFixo) {
+      await saveGastoFixo(comPagamentoAtualizado(pagamentoFixo.gasto, pagamentoFixo.pagamento.id, transacaoAtualizada));
+    }
+
     resetForm();
     setIsSubmitting(false);
   };
@@ -698,7 +708,9 @@ export default function TransacoesManager() {
   // Filtrar transações (por tipo/período, descrição e, se houver, por caixa selecionada)
   const transacoesFiltradas = transacoes.filter(transacao => {
     const passaCaixa = !selectedCaixaId || transacao.caixaId === selectedCaixaId;
-    const passaTipoFiltro = filtroTipo === 'todos' || transacao.tipo === filtroTipo;
+    const passaTipoFiltro =
+      filtroTipo === 'todos' ||
+      (filtroTipo === 'esporadico' ? ehGastoEsporadico(transacao) : transacao.tipo === filtroTipo);
     
     let passaPeriodo = true;
     const dataTransacao = new Date(transacao.data + 'T00:00:00');
@@ -749,7 +761,7 @@ export default function TransacoesManager() {
     .reduce((sum, t) => sum + t.valor, 0);
 
   // Saldo exibido: saldo inicial do mês (por caixa ou somado) + (entradas - saídas) do período filtrado
-  const ymForSaldo = (filtroDe || new Date().toISOString().slice(0,10)).slice(0,7); // YYYY-MM
+  const ymForSaldo = (filtroDe || hojeEmBrasilia()).slice(0,7); // YYYY-MM
   const initialSum = selectedCaixaId
     ? (() => {
         const cx = caixas.find(c => c.id === selectedCaixaId);
@@ -787,12 +799,6 @@ export default function TransacoesManager() {
                     value={formData.tipo} 
                     onValueChange={(value: 'entrada' | 'saida') => {
                       setFormData(prev => ({ ...prev, tipo: value }));
-                      // Quando for saída, marcar automaticamente "Adicionar à lista de dívidas"
-                      if (value === 'saida') {
-                        setAdicionarDivida(true);
-                      } else {
-                        setAdicionarDivida(false);
-                      }
                     }}
                   >
                     <SelectTrigger>
@@ -968,20 +974,6 @@ export default function TransacoesManager() {
                 </Label>
               </div>
 
-              {/* Checkbox para adicionar à lista de dívidas (apenas para saídas) */}
-              {formData.tipo === 'saida' && (
-                <div className="flex items-center space-x-2">
-                  <Switch
-                    id="adicionarDivida"
-                    checked={adicionarDivida}
-                    onCheckedChange={setAdicionarDivida}
-                  />
-                  <Label htmlFor="adicionarDivida" className="text-sm">
-                    Adicionar à lista de dívidas
-                  </Label>
-                </div>
-              )}
-              
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={resetForm}>
                   Cancelar
@@ -1239,14 +1231,15 @@ export default function TransacoesManager() {
               ))}
             </SelectContent>
           </Select>
-          <Select value={filtroTipo} onValueChange={(value: 'todos' | 'entrada' | 'saida') => setFiltroTipo(value)}>
-            <SelectTrigger className="w-full md:w-40">
+          <Select value={filtroTipo} onValueChange={(value: FiltroTipo) => setFiltroTipo(value)}>
+            <SelectTrigger className="w-full md:w-48" aria-label="Tipo de transação">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="todos">Todos</SelectItem>
               <SelectItem value="entrada">Entradas</SelectItem>
               <SelectItem value="saida">Saídas</SelectItem>
+              <SelectItem value="esporadico">Gastos esporádicos</SelectItem>
             </SelectContent>
           </Select>
           
@@ -1321,6 +1314,7 @@ export default function TransacoesManager() {
                         variant="ghost"
                         size="sm"
                         onClick={() => openEdit(transacao)}
+                        aria-label={`Editar ${transacao.descricao}`}
                         className="text-blue-600 hover:text-blue-700 p-1"
                       >
                         <Edit className="h-4 w-4" />
@@ -1329,6 +1323,7 @@ export default function TransacoesManager() {
                       variant="ghost"
                       size="sm"
                       onClick={() => handleDelete(transacao)}
+                      aria-label={`Excluir ${transacao.descricao}`}
                       className="text-red-600 hover:text-red-700 p-1"
                     >
                       <Trash2 className="h-4 w-4" />
@@ -1403,6 +1398,7 @@ export default function TransacoesManager() {
                             variant="ghost"
                             size="sm"
                             onClick={() => openEdit(transacao)}
+                            aria-label={`Editar ${transacao.descricao}`}
                             className="text-blue-600 hover:text-blue-700"
                           >
                             <Edit className="h-4 w-4" />
@@ -1411,6 +1407,7 @@ export default function TransacoesManager() {
                           variant="ghost"
                           size="sm"
                           onClick={() => handleDelete(transacao)}
+                          aria-label={`Excluir ${transacao.descricao}`}
                           className="text-red-600 hover:text-red-700"
                         >
                           <Trash2 className="h-4 w-4" />

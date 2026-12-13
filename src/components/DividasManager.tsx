@@ -11,13 +11,14 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { Progress } from './ui/progress';
 import { Trash2, Plus, Edit, Calendar, CheckCircle, Circle, CreditCard, DollarSign, Wallet, Loader2, Archive } from 'lucide-react';
 import { Caixa, Divida, CartaoCredito, CompraCartao, useFinanceiro } from '../App';
-import { calculateMonthlyTotals } from '../utils/monthlyCalculations';
-import { formatarDataBR } from '../utils/datas';
+import { calculateMonthlyTotals, limiteUsadoDoCartao } from '../utils/monthlyCalculations';
+import { formatarDataBR, hojeEmBrasilia, horaEmBrasilia } from '../utils/datas';
 import { caixaSaldoNoMes } from '../utils/cofrinhoCalculations';
 import { deduplicarParcelas, parcelasParaInativar } from '../utils/quitacao';
 import { subscribeToCreditCardInvoiceItems, markCreditCardInvoiceItemsRefunded, CreditCardInvoiceItem } from '../services/firebaseService';
 import { toast } from 'sonner';
 import { caixasParaLancar, primeiroCaixaAtivoId } from '../utils/caixasArquivados';
+import { totaisDasDividas } from '../utils/totaisDividas';
 
 type DividaView = Divida & { dataVencimentoExibida?: string };
 
@@ -29,7 +30,7 @@ export default function DividasManager() {
   const confirm = useConfirm();
   const context = useFinanceiro();
 
-  const { dividas, setDividas, saveDivida, deleteDivida, caixas, saveCaixa, transacoes, saveTransacao, deleteTransacao, cartoes = [], setCartoes, comprasCartao = [], setComprasCartao, saveCartao, saveCompraCartao, categorias = [], currentUser } = context;
+  const { dividas, setDividas, saveDivida, deleteDivida, caixas, transacoes, saveTransacao, deleteTransacao, cartoes = [], setCartoes, comprasCartao = [], setComprasCartao, saveCartao, saveCompraCartao, categorias = [], currentUser } = context;
 
   // Fonte mensal para cartões (igual dívidas): itens da fatura do mês selecionado
   const [invoiceItemsByCard, setInvoiceItemsByCard] = useState<Record<string, CreditCardInvoiceItem[]>>({});
@@ -113,8 +114,8 @@ export default function DividasManager() {
   const [purchaseValorTotal, setPurchaseValorTotal] = useState('');
   const [purchaseParcelas, setPurchaseParcelas] = useState('1');
   const [purchaseValorParcela, setPurchaseValorParcela] = useState('');
-  const [purchaseStartDate, setPurchaseStartDate] = useState(() => new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }).split('/').reverse().join('-'));
-  const [purchaseDate, setPurchaseDate] = useState(() => new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }).split('/').reverse().join('-'));
+  const [purchaseStartDate, setPurchaseStartDate] = useState(() => hojeEmBrasilia());
+  const [purchaseDate, setPurchaseDate] = useState(() => hojeEmBrasilia());
   const [purchaseDataUltimoPagamento, setPurchaseDataUltimoPagamento] = useState('');
   const [expandedCardId, setExpandedCardId] = useState<string | null>(null);
 
@@ -557,10 +558,6 @@ export default function DividasManager() {
         t.data.slice(0, 7) === periodoMes.slice(0, 7)
     );
     for (const t of candidatas) {
-      const cx = (caixas || []).find((c: any) => c.id === t.caixaId);
-      if (cx) {
-        await saveCaixa({ ...cx, saldo: cx.saldo + t.valor });
-      }
       await deleteTransacao(t.id);
     }
   };
@@ -652,8 +649,8 @@ export default function DividasManager() {
     setCaixaPagamento(primeiroCaixaAtivoId(caixas));
     setModoPagamento('pay');
     // Inicializar data e hora do pagamento
-    setDataPagamento(new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }).split('/').reverse().join('-'));
-    setHoraPagamento(new Date().toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }));
+    setDataPagamento(hojeEmBrasilia());
+    setHoraPagamento(horaEmBrasilia());
     
     // Preencher automaticamente com o valor da parcela do mês
     setTimeout(() => {
@@ -673,8 +670,8 @@ export default function DividasManager() {
   const handlePagamentoCartao = (cartao: CartaoCredito) => {
     const itensMes = (invoiceItemsByCard[cartao.id] || []);
     const totalMes = itensMes.filter((i) => !i.pago).reduce((s, i) => s + (i.valor || 0), 0);
-    setDataPagamento(new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }).split('/').reverse().join('-'));
-    setHoraPagamento(new Date().toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }));
+    setDataPagamento(hojeEmBrasilia());
+    setHoraPagamento(horaEmBrasilia());
     // Criar uma dívida temporária para o cartão
     const dividaTemporaria: Divida = {
       id: `card:${cartao.id}`,
@@ -729,8 +726,8 @@ export default function DividasManager() {
     setCaixaPagamento(primeiroCaixaAtivoId(caixas));
     setModoPagamento('refund');
     // Inicializar data e hora do pagamento
-    setDataPagamento(new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }).split('/').reverse().join('-'));
-    setHoraPagamento(new Date().toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }));
+    setDataPagamento(hojeEmBrasilia());
+    setHoraPagamento(horaEmBrasilia());
     // Sugerir valor do último pagamento
     setValorPagamentoInput(String((divida.valorPago || 0).toFixed(2)).replace('.', ','));
     setIsPagamentoOpen(true);
@@ -792,8 +789,7 @@ export default function DividasManager() {
         return;
       }
 
-      const c = (caixas || []).find((x: any) => x.id === caixaPagamento);
-      if (c && c.saldo < valorPagamento) { 
+      if (caixaDoPagamento && saldoDoCaixaDePagamento < valorPagamento) { 
         toast.error('Saldo insuficiente no caixa selecionado.'); 
         isSavingRef.current = false;
         setIsSaving(false);
@@ -813,8 +809,8 @@ export default function DividasManager() {
 
         // Verificar duplicatas ANTES de fazer qualquer operação
         const descricaoTransacao = `Pagamento dívida: ${dividaAtual.descricao}`;
-        const dataTransacao = new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }).split('/').reverse().join('-');
-        const horaTransacao = new Date().toTimeString().slice(0,5);
+        const dataTransacao = hojeEmBrasilia();
+        const horaTransacao = horaEmBrasilia();
         
         // Criar chave única para esta transação
         const transacaoKey = `${descricaoTransacao}-${valorPagamento}-${caixaPagamento}-${dataTransacao}-${horaTransacao}`;
@@ -875,10 +871,6 @@ export default function DividasManager() {
           });
         }
 
-        const cx = (caixas || []).find((x: any) => x.id === caixaPagamento);
-        if (cx) {
-          await (saveCaixa && (saveCaixa as any)({ ...cx, saldo: cx.saldo - valorPagamento }));
-        }
         
         // Remover da lista de transações em criação após 3 segundos
         setTimeout(() => {
@@ -913,15 +905,10 @@ export default function DividasManager() {
           valor: valorPagamento,
           descricao: `Pagamento cartão: ${compra.descricao}`,
           categoria: 'Dívidas',
-          data: new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }).split('/').reverse().join('-'),
-          hora: new Date().toTimeString().slice(0,5)
+          data: hojeEmBrasilia(),
+          hora: horaEmBrasilia()
         }));
 
-        // Debitar o caixa
-        const cx = (caixas || []).find((x: any) => x.id === caixaPagamento);
-        if (cx) {
-          await (saveCaixa && (saveCaixa as any)({ ...cx, saldo: cx.saldo - valorPagamento }));
-        }
       }
 
       // Pagamento de cartão (dívida temporária) - modelo mensal (igual dívidas)
@@ -936,8 +923,8 @@ export default function DividasManager() {
           return;
         }
 
-        const dataTransacao = dataPagamento || new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }).split('/').reverse().join('-');
-        const horaTransacao = horaPagamento || new Date().toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
+        const dataTransacao = dataPagamento || hojeEmBrasilia();
+        const horaTransacao = horaPagamento || horaEmBrasilia();
 
         // Criar transação (ID conhecido para linkar nos itens)
         const transacaoId =
@@ -961,11 +948,6 @@ export default function DividasManager() {
           // markCreditCardInvoiceItemsPaid removido
         }
 
-        // Atualizar saldo do caixa
-        const cx = (caixas || []).find((x: any) => x.id === caixaPagamento);
-        if (cx) {
-          await (saveCaixa && (saveCaixa as any)({ ...cx, saldo: cx.saldo - valorPagamento }));
-        }
       }
 
       // Fechar modal e limpar apenas após TODAS as operações completarem
@@ -1040,8 +1022,8 @@ export default function DividasManager() {
             return;
           }
 
-          const dataTransacao = dataPagamento || new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }).split('/').reverse().join('-');
-          const horaTransacao = horaPagamento || new Date().toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
+          const dataTransacao = dataPagamento || hojeEmBrasilia();
+          const horaTransacao = horaPagamento || horaEmBrasilia();
           const transacaoId =
             (typeof crypto !== 'undefined' && (crypto as any).randomUUID)
               ? (crypto as any).randomUUID()
@@ -1068,10 +1050,6 @@ export default function DividasManager() {
             );
           }
 
-          const cx = (caixas || []).find((x: any) => x.id === caixaPagamento);
-          if (cx) {
-            await (saveCaixa && (saveCaixa as any)({ ...cx, saldo: cx.saldo + valorPagamento }));
-          }
 
           // não continuar fluxo de dívida normal
           setIsPagamentoOpen(false);
@@ -1114,15 +1092,10 @@ export default function DividasManager() {
           valor: valorPagamento,
           descricao: `Estorno dívida: ${dividaAtual.descricao}`,
           categoria: 'Dívidas',
-          data: new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }).split('/').reverse().join('-'),
-          hora: new Date().toTimeString().slice(0,5)
+          data: hojeEmBrasilia(),
+          hora: horaEmBrasilia()
         }));
 
-        // Creditar o caixa
-        const cx = (caixas || []).find((x: any) => x.id === caixaPagamento);
-        if (cx) {
-          await (saveCaixa && (saveCaixa as any)({ ...cx, saldo: cx.saldo + valorPagamento }));
-        }
       }
 
       if (compraSelecionada) {
@@ -1153,15 +1126,10 @@ export default function DividasManager() {
           valor: valorPagamento,
           descricao: `Estorno cartão: ${compra.descricao}`,
           categoria: 'Dívidas',
-          data: new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }).split('/').reverse().join('-'),
-          hora: new Date().toTimeString().slice(0,5)
+          data: hojeEmBrasilia(),
+          hora: horaEmBrasilia()
         }));
 
-        // Creditar o caixa
-        const cx = (caixas || []).find((x: any) => x.id === caixaPagamento);
-        if (cx) {
-          await (saveCaixa && (saveCaixa as any)({ ...cx, saldo: cx.saldo + valorPagamento }));
-        }
       }
 
       // Fechar modal e limpar apenas após TODAS as operações completarem
@@ -1218,10 +1186,10 @@ export default function DividasManager() {
 
         const dataTransacao =
           dataPagamento ||
-          new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }).split('/').reverse().join('-');
+          hojeEmBrasilia();
         const horaTransacao =
           horaPagamento ||
-          new Date().toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
+          horaEmBrasilia();
 
         const transacaoId =
           (typeof crypto !== 'undefined' && (crypto as any).randomUUID)
@@ -1247,10 +1215,6 @@ export default function DividasManager() {
             // markCreditCardInvoiceItemsPaid removido
           }
 
-          const cx = (caixas || []).find((x: any) => x.id === caixaPagamento);
-          if (cx) {
-            await (saveCaixa && (saveCaixa as any)({ ...cx, saldo: cx.saldo - valorPagamento }));
-          }
         } catch (_error) {
           console.error('Erro ao processar pagamento do cartão');
           toast.error('Erro ao processar pagamento: ' + (_error as any).message);
@@ -1343,15 +1307,10 @@ export default function DividasManager() {
           valor: valorPagamento,
           descricao: `Pagamento dívida: ${dividaAtual.descricao}`,
           categoria: 'Dívidas',
-          data: dataPagamento || new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }).split('/').reverse().join('-'),
-          hora: horaPagamento || new Date().toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })
+          data: dataPagamento || hojeEmBrasilia(),
+          hora: horaPagamento || horaEmBrasilia()
         }));
 
-        // Debitar o caixa
-        const cx = (caixas || []).find((x: any) => x.id === caixaPagamento);
-        if (cx) {
-          await (saveCaixa && (saveCaixa as any)({ ...cx, saldo: cx.saldo - valorPagamento }));
-        }
       } catch {}
 
       }
@@ -1376,15 +1335,10 @@ export default function DividasManager() {
           valor: valorPagamento,
           descricao: `Pagamento cartão: ${compra.descricao}`,
           categoria: 'Dívidas',
-          data: dataPagamento || new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }).split('/').reverse().join('-'),
-          hora: horaPagamento || new Date().toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })
+          data: dataPagamento || hojeEmBrasilia(),
+          hora: horaPagamento || horaEmBrasilia()
         }));
 
-        // Debitar o caixa
-        const cx = (caixas || []).find((x: any) => x.id === caixaPagamento);
-        if (cx) {
-          await (saveCaixa && (saveCaixa as any)({ ...cx, saldo: cx.saldo - valorPagamento }));
-        }
       } catch {}
 
     }
@@ -1803,97 +1757,20 @@ export default function DividasManager() {
 
 
 
-  // Calcular totais das dívidas
-  // Para dívidas distribuídas por mês (com parcelaIndex), cada parcela tem valorTotal = valorParcela
-  // Precisamos agrupar por dívida base e calcular o valorTotal completo
-  const dividasAgrupadas = new Map<string, Divida[]>();
-  
-  dividas.forEach((d) => {
-    // Se tem parcelaIndex, usar um ID base sem o índice da parcela
-    if (d.parcelaIndex !== undefined && d.parcelaTotal !== undefined) {
-      // Extrair ID base (remover apenas o último segmento que é o índice da parcela)
-      // O ID tem formato: {divida-id}-{parcelaIndex}
-      const partes = d.id.split('-');
-      const baseId = partes.slice(0, -1).join('-'); // Remove apenas o último segmento
-      if (!dividasAgrupadas.has(baseId)) {
-        dividasAgrupadas.set(baseId, []);
-      }
-      dividasAgrupadas.get(baseId)!.push(d);
-    } else {
-      // Dívida não distribuída
-      dividasAgrupadas.set(d.id, [d]);
-    }
-  });
-  
-  const totalDividasNormais = Array.from(dividasAgrupadas.values()).reduce((sum, grupo) => {
-    const primeiraDivida = grupo[0];
-    // Se é dívida distribuída, calcular valorTotal completo: parcelaTotal * valorParcela
-    if (primeiraDivida.parcelaIndex !== undefined && primeiraDivida.parcelaTotal !== undefined) {
-      const valorParcela = primeiraDivida.valorParcela || primeiraDivida.valorTotal;
-      const parcelaTotal = primeiraDivida.parcelaTotal;
-      return sum + (valorParcela * parcelaTotal);
-    }
-    // Se não é distribuída, usar valorTotal diretamente
-    return sum + (primeiraDivida.valorTotal || 0);
-  }, 0);
-  
-  const totalPagoNormais = Array.from(dividasAgrupadas.values()).reduce((sum, grupo) => {
-    // Pegar a primeira dívida do grupo (representa a dívida completa)
-    const primeiraDivida = grupo[0];
-    
-    // Para dívidas parceladas: calcular baseado em parcelasPagas
-    if (primeiraDivida.tipo === 'parcelada' && primeiraDivida.parcelas > 1) {
-      const parcelasPagas = primeiraDivida.parcelasPagas || 0;
-      const valorParcela = primeiraDivida.valorParcela || (primeiraDivida.valorTotal / primeiraDivida.parcelas);
-      const valorPago = parcelasPagas * valorParcela;
-      
-      // Se todas as parcelas foram pagas, incluir ajuste de centavos
-      if (parcelasPagas >= primeiraDivida.parcelas) {
-        const ajusteCentavos = Math.round(primeiraDivida.valorTotal * 100) - Math.round(valorParcela * 100) * primeiraDivida.parcelas;
-        return sum + (valorPago + ajusteCentavos / 100);
-      }
-      
-      return sum + valorPago;
-    }
-    
-    // Para dívidas à vista: usar valorPago diretamente
-    return sum + (primeiraDivida.valorPago || 0);
-  }, 0);
-  
-  // Calcular totais das faturas dos cartões (somar TODAS as parcelas de TODAS as compras)
-  const totalFaturasCartao = (comprasCartao || []).reduce((sum, compra) => {
-    return sum + (compra.valorTotal || 0);
-  }, 0);
-  
-  // Calcular total pago das compras de cartão baseado em parcelas pagas
-  const totalPagoCartao = (transacoes || []).filter((t: any) => t.categoria === 'Cartão de Crédito').reduce((sum, t) => sum + (t.valor || 0), 0) + (comprasCartao || []).reduce((sum, c) => sum + ((c.parcelasPagas || 0) * (c.valorParcela || 0)), 0);
-  
-  // Totais combinados
-  const totalDividas = totalDividasNormais + totalFaturasCartao;
-  const totalPago = totalPagoNormais + totalPagoCartao;
-  
-  // Calcular total restante somando todos os restantes individuais
-  // Para dívidas: usar getValorRestante de cada dívida agrupada (representando a dívida completa)
-  const totalRestanteDividas = Array.from(dividasAgrupadas.values()).reduce((sum, grupo) => {
-    const primeiraDivida = grupo[0];
-    // Calcular restante individual exatamente como na tabela
-    const restante = getValorRestante(primeiraDivida);
-    return sum + restante;
-  }, 0);
-  
-  // Para compras de cartão: calcular restante individual de cada compra
-  const totalRestanteCartao = Math.max(0, totalFaturasCartao - totalPagoCartao);
-  
-  // Total restante = soma de todos os restantes individuais
-  const totalRestante = totalRestanteDividas + totalRestanteCartao;
+  // Totais gerais (sem filtro de mês): Total = Pago + Restante. Parcelas
+  // inativas por quitação antecipada ficam de fora.
+  const { total: totalDividas, pago: totalPago, restante: totalRestante } = totaisDasDividas(dividas, comprasCartao || [], transacoes || []);
 
   // Dívidas próximas do vencimento (próximos 30 dias)
   const hoje = new Date();
   const proximoMes = new Date(hoje.getTime() + 30 * 24 * 60 * 60 * 1000);
   
   const dividasVencendoSoon = dividas.filter(divida => {
+    if (divida.inativa) return false;
     const vencimento = localDateFromYYYYMMDD(divida.dataVencimento);
-    return vencimento >= hoje && vencimento <= proximoMes && divida.valorPago < divida.valorTotal;
+    // Parcela distribuída: o valorTotal é o da dívida inteira; o devido é a parcela.
+    const devido = divida.parcelaTotal !== undefined ? divida.valorParcela || divida.valorTotal : divida.valorTotal;
+    return vencimento >= hoje && vencimento <= proximoMes && (divida.valorPago || 0) < devido - 0.005;
   });
 
   return (
@@ -2541,7 +2418,7 @@ export default function DividasManager() {
                         setIsPurchaseDialogOpen(false);
                         setEditingPurchase(null);
                         setPurchaseDesc(''); setPurchaseValorTotal(''); setPurchaseParcelas('1'); setPurchaseValorParcela(''); 
-                        setPurchaseStartDate(`${selectedMonth}-05`); setPurchaseDate(new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }).split('/').reverse().join('-'));
+                        setPurchaseStartDate(`${selectedMonth}-05`); setPurchaseDate(hojeEmBrasilia());
                         setPurchaseEmAndamento(false); setPurchaseParcelasRestantes(''); setPurchaseDataUltimoPagamento('');
                       }}>Cancelar</Button>
                       <Button type="submit" disabled={isSubmittingPurchase}>
@@ -2627,7 +2504,8 @@ export default function DividasManager() {
                       </span>
                       {"\u00A0\u2022\u00A0"}
                       {typeof c.limite === 'number' && (() => {
-                        const disp = Math.max(0, Number(c.limite) - totalMes);
+                        // O limite volta conforme as faturas são pagas (antes era limite menos a fatura do mês).
+                        const disp = Math.max(0, Number(c.limite) - limiteUsadoDoCartao(c.id, comprasCartao || [], transacoes || []));
                         return (
                           <>
                             <span>
