@@ -23,7 +23,7 @@ test.describe('totais do mes', () => {
   });
 
   test('soma as dividas esporadicas da competencia', async ({ page }) => {
-    await esperarValorDoCard(page, 'Dívidas Esporádicas Mês', ESPERADO.dividasEsporadicas);
+    await esperarValorDoCard(page, 'Gastos Esporádicos do Mês', ESPERADO.dividasEsporadicas);
   });
 });
 
@@ -94,7 +94,7 @@ test.describe('navegacao', () => {
       'Saídas do Mês',
       'Gastos Fixos do Mês',
       'Dívidas Parceladas do Mês',
-      'Dívidas Esporádicas Mês',
+      'Gastos Esporádicos do Mês',
     ]) {
       await expect(card(page, titulo)).toBeVisible();
     }
