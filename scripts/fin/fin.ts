@@ -19,7 +19,17 @@
  *   cartoes
  *   lancar        --tipo entrada|saida --valor 80,50 --descricao "..." --caixa <nome>
  *                 [--categoria <nome>] [--data AAAA-MM-DD] [--hora HH:MM]
- *                 [--fora-do-dashboard] [--sem-divida] [--simular]
+ *                 [--fora-do-dashboard] [--simular]
+ *
+ * Operações (todas aceitam --simular, que mostra o que seria gravado):
+ *   pagar-fixo       --descricao <gasto> --caixa <nome> [--valor] [--data] [--hora] [--mes]
+ *   alterar-fixo     --descricao <gasto> --valor 146,69 [--mes]          só gasto ainda sem pagamento
+ *   criar-fixo       --descricao "..." --valor 500 --categoria <nome> --dia 10 [--mes]
+ *   receber          --descricao <receita> --caixa <nome> [--data] [--hora] [--mes]
+ *   renomear-receita --descricao <receita> --para "Novo nome" [--mes]
+ *   pagar-fatura     --cartao <nome> --valor 350,55 --caixa <nome> [--competencia AAAA-MM] [--data] [--hora]
+ *   investir         --investimento <nome> --valor 1000 (negativo = retirada) [--caixa <nome> | --sem-caixa] [--data] [--hora]
+ *   excluir          --id <transação> [--mes] --confirmar                 sem --confirmar só mostra
  */
 import { randomUUID } from 'node:crypto';
 
@@ -82,9 +92,22 @@ const executar = async (sessao: Sessao, comando: string, o: Opcoes) => {
   const { hojeEmBrasilia, horaEmBrasilia, periodoDe } = await import('../../src/utils/datas');
   const { resolverPorNome } = await import('../../src/operacoes/resolver');
   const { planejarLancamento, executarLancamento } = await import('../../src/operacoes/lancamento');
+  const contas = await import('../../src/operacoes/contas');
+  const investimento = await import('../../src/operacoes/investimento');
+  const { ehRecebimentoDa } = await import('../../src/utils/receitas');
+  const { PREFIXOS_DE_PAGAMENTO_PREVISTO } = await import('../../src/utils/esporadicos');
 
   const { uid } = sessao;
   const mes = texto(o, 'mes') ?? hojeEmBrasilia().slice(0, 7);
+  // O saldo do mês depende do histórico desde o valor inicial: mesma janela do app.
+  const historicoDeTransacoes = () =>
+    leituras.lerTransacoes(uid, leituras.periodosAoRedor(new Date(), leituras.JANELA_MESES.transacoes));
+  const arredondar = (v: number) => Math.round(v * 100) / 100;
+  /** Campos que a leitura acrescenta para a tela e que não vão de volta ao banco. */
+  const semCamposDeTela = <T extends object>(r: T): T => {
+    const { dataVencimentoAjustada: _d, ...resto } = r as T & { dataVencimentoAjustada?: unknown };
+    return resto as T;
+  };
   if (!/^\d{4}-\d{2}$/.test(mes)) throw new ErroDeUso(`Mês inválido: "${mes}". Use AAAA-MM.`);
 
   switch (comando) {
@@ -202,7 +225,6 @@ const executar = async (sessao: Sessao, comando: string, o: Opcoes) => {
           data,
           hora: texto(o, 'hora') ?? horaEmBrasilia(),
           incluirNoDashboard: !o['fora-do-dashboard'],
-          adicionarDivida: !o['sem-divida'],
         },
         { caixas, transacoes },
         randomUUID
@@ -212,7 +234,6 @@ const executar = async (sessao: Sessao, comando: string, o: Opcoes) => {
       if (!simular) {
         await executarLancamento(plano, {
           saveTransacao: (t) => servico.saveTransacao(uid, t),
-          saveDivida: (d) => servico.saveDivida(uid, d),
         });
       }
 
@@ -222,7 +243,6 @@ const executar = async (sessao: Sessao, comando: string, o: Opcoes) => {
         ambiente: sessao.ambiente,
         mes: periodoDe(t.data),
         transacao: t,
-        divida: plano.divida ?? null,
         caixa: caixa.nome,
         saldoDoCaixaNoMes: Math.round(plano.saldoDepois * 100) / 100,
         frase:
@@ -230,6 +250,198 @@ const executar = async (sessao: Sessao, comando: string, o: Opcoes) => {
           `"${t.descricao}"${t.categoria ? ` em ${t.categoria}` : ''}, ${caixa.nome}, ${t.data} ${t.hora}. ` +
           `Saldo de ${caixa.nome} no mês: ${brl(plano.saldoDepois)}.`,
       });
+    }
+
+    case 'pagar-fixo': {
+      const [gastos, caixas, transacoes] = await Promise.all([
+        leituras.lerGastosFixos(uid, [mes]),
+        leituras.lerCaixas(uid),
+        historicoDeTransacoes(),
+      ]);
+      const gasto = resolverPorNome(gastos, obrigatorio(o, 'descricao'), (g) => g.descricao);
+      const caixa = resolverPorNome(caixas, obrigatorio(o, 'caixa'), (c) => c.nome);
+      const plano = contas.planejarPagamentoFixo(
+        {
+          gasto,
+          caixaId: caixa.id,
+          data: texto(o, 'data') ?? hojeEmBrasilia(),
+          hora: texto(o, 'hora') ?? horaEmBrasilia(),
+          valor: texto(o, 'valor') ? lerValor(texto(o, 'valor') as string) : undefined,
+        },
+        { caixas, transacoes },
+        randomUUID
+      );
+      const simular = o.simular === true;
+      if (!simular) {
+        await servico.saveGastoFixo(uid, plano.gasto);
+        await servico.saveTransacao(uid, plano.transacao);
+      }
+      return imprimir({
+        gravado: !simular,
+        ambiente: sessao.ambiente,
+        gasto: { id: plano.gasto.id, descricao: plano.gasto.descricao, valor: plano.gasto.valor, valorPago: plano.gasto.valorPago, pago: plano.gasto.pago },
+        transacao: plano.transacao,
+        saldoDoCaixaNoMes: arredondar(plano.saldoDepois),
+        frase: `${simular ? '[SIMULAÇÃO] ' : ''}Pago ${brl(plano.transacao.valor)} de "${gasto.descricao}" no ${caixa.nome}, ${plano.transacao.data} ${plano.transacao.hora}. Saldo de ${caixa.nome} no mês: ${brl(plano.saldoDepois)}.`,
+      });
+    }
+
+    case 'alterar-fixo': {
+      const gastos = await leituras.lerGastosFixos(uid, [mes]);
+      const gasto = resolverPorNome(gastos, obrigatorio(o, 'descricao'), (g) => g.descricao);
+      if (gasto.pago || (gasto.valorPago ?? 0) > 0) {
+        throw new ErroDeUso(`${gasto.descricao} já tem pagamento; altere pela tela para não desencontrar o que foi pago.`);
+      }
+      const valor = lerValor(obrigatorio(o, 'valor'));
+      if (valor <= 0) throw new ErroDeUso('O valor precisa ser maior que zero.');
+      const atualizado = { ...gasto, valor };
+      if (o.simular !== true) await servico.saveGastoFixo(uid, atualizado);
+      return imprimir({ gravado: o.simular !== true, ambiente: sessao.ambiente, mes, descricao: gasto.descricao, de: gasto.valor, para: valor });
+    }
+
+    case 'criar-fixo': {
+      const [gastos, categorias] = await Promise.all([leituras.lerGastosFixos(uid, [mes]), leituras.lerCategorias(uid)]);
+      const descricao = obrigatorio(o, 'descricao').trim();
+      if (gastos.some((g) => g.descricao.toLowerCase() === descricao.toLowerCase())) {
+        throw new ErroDeUso(`Já existe "${descricao}" em ${mes}.`);
+      }
+      const categoria = resolverPorNome(categorias, obrigatorio(o, 'categoria'), (c) => c.nome);
+      const dia = Number(obrigatorio(o, 'dia'));
+      if (!Number.isInteger(dia) || dia < 1 || dia > 31) throw new ErroDeUso('--dia deve ser de 1 a 31.');
+      const valor = lerValor(obrigatorio(o, 'valor'));
+      if (valor <= 0) throw new ErroDeUso('O valor precisa ser maior que zero.');
+      const gasto = { id: randomUUID(), descricao, valor, categoria: categoria.nome, diaVencimento: dia, pago: false, fracionado: false, pagamentos: [], valorPago: 0, periodo: mes };
+      if (o.simular !== true) await servico.saveGastoFixo(uid, gasto);
+      return imprimir({ gravado: o.simular !== true, ambiente: sessao.ambiente, gasto });
+    }
+
+    case 'receber': {
+      const [receitas, caixas, transacoes] = await Promise.all([
+        leituras.lerReceitasPrevistas(uid, [mes]),
+        leituras.lerCaixas(uid),
+        historicoDeTransacoes(),
+      ]);
+      const receita = resolverPorNome(receitas, obrigatorio(o, 'descricao'), (r) => r.descricao);
+      const caixa = resolverPorNome(caixas, obrigatorio(o, 'caixa'), (c) => c.nome);
+      const plano = contas.planejarRecebimento(
+        { receita, caixaId: caixa.id, data: texto(o, 'data') ?? hojeEmBrasilia(), hora: texto(o, 'hora') ?? horaEmBrasilia() },
+        { caixas, transacoes },
+        randomUUID
+      );
+      const simular = o.simular === true;
+      if (!simular) {
+        await servico.saveTransacao(uid, plano.transacao);
+        await servico.saveReceitaPrevista(uid, semCamposDeTela(plano.receita));
+      }
+      const saldo = caixaSaldoNoMes(caixa, periodoDe(plano.transacao.data), [...transacoes, plano.transacao]);
+      return imprimir({
+        gravado: !simular,
+        ambiente: sessao.ambiente,
+        transacao: plano.transacao,
+        saldoDoCaixaNoMes: arredondar(saldo),
+        frase: `${simular ? '[SIMULAÇÃO] ' : ''}Recebida "${receita.descricao}", ${brl(receita.valor)} no ${caixa.nome}, ${plano.transacao.data} ${plano.transacao.hora}. Saldo de ${caixa.nome} no mês: ${brl(saldo)}.`,
+      });
+    }
+
+    case 'renomear-receita': {
+      const receitas = await leituras.lerReceitasPrevistas(uid, [mes]);
+      const receita = resolverPorNome(receitas, obrigatorio(o, 'descricao'), (r) => r.descricao);
+      const para = obrigatorio(o, 'para').trim();
+      if (receitas.some((r) => r.id !== receita.id && r.descricao.toLowerCase() === para.toLowerCase())) {
+        throw new ErroDeUso(`Já existe a receita "${para}" em ${mes}.`);
+      }
+      // Recebida antes do receitaId: liga a transação pelo id antes de trocar o
+      // nome, senão o app deixaria de reconhecer o recebimento.
+      let transacaoLigada: string | null = null;
+      if (receita.recebido) {
+        const candidatas = (await leituras.lerTransacoes(uid, [mes])).filter((t) => ehRecebimentoDa(receita, t));
+        if (candidatas.length !== 1) {
+          throw new ErroDeUso(`Achei ${candidatas.length} recebimentos de "${receita.descricao}" em ${mes}; renomeie pela tela.`);
+        }
+        const t = candidatas[0];
+        if (!t.receitaId) {
+          transacaoLigada = t.id;
+          if (o.simular !== true) await servico.saveTransacao(uid, { ...t, receitaId: receita.id });
+        }
+      }
+      if (o.simular !== true) await servico.saveReceitaPrevista(uid, semCamposDeTela({ ...receita, descricao: para }));
+      return imprimir({ gravado: o.simular !== true, ambiente: sessao.ambiente, mes, de: receita.descricao, para, transacaoLigada });
+    }
+
+    case 'pagar-fatura': {
+      const [cartoes, caixas, transacoes] = await Promise.all([leituras.lerCartoes(uid), leituras.lerCaixas(uid), historicoDeTransacoes()]);
+      const cartao = resolverPorNome(cartoes, obrigatorio(o, 'cartao'), (c) => c.nome);
+      const caixa = resolverPorNome(caixas, obrigatorio(o, 'caixa'), (c) => c.nome);
+      const plano = contas.planejarPagamentoFatura(
+        {
+          cartao,
+          periodo: texto(o, 'competencia') ?? mes,
+          valor: lerValor(obrigatorio(o, 'valor')),
+          caixaId: caixa.id,
+          data: texto(o, 'data') ?? hojeEmBrasilia(),
+          hora: texto(o, 'hora') ?? horaEmBrasilia(),
+        },
+        { caixas, transacoes },
+        randomUUID
+      );
+      const simular = o.simular === true;
+      if (!simular) await servico.saveTransacao(uid, plano.transacao);
+      return imprimir({
+        gravado: !simular,
+        ambiente: sessao.ambiente,
+        transacao: plano.transacao,
+        saldoDoCaixaNoMes: arredondar(plano.saldoDepois),
+        frase: `${simular ? '[SIMULAÇÃO] ' : ''}Fatura ${cartao.nome} (${plano.transacao.referencePeriod}) paga: ${brl(plano.transacao.valor)} do ${caixa.nome}. Saldo de ${caixa.nome} no mês: ${brl(plano.saldoDepois)}.`,
+      });
+    }
+
+    case 'investir': {
+      const [cofrinhos, caixas, transacoes] = await Promise.all([leituras.lerCofrinhos(uid), leituras.lerCaixas(uid), historicoDeTransacoes()]);
+      const cofrinho = resolverPorNome(cofrinhos, obrigatorio(o, 'investimento'), (c) => c.nome);
+      let caixaId: string | null = null;
+      if (o['sem-caixa'] !== true) caixaId = resolverPorNome(caixas, obrigatorio(o, 'caixa'), (c) => c.nome).id;
+      const plano = investimento.planejarMovimentoInvestimento(
+        {
+          cofrinho,
+          valor: lerValor(obrigatorio(o, 'valor')),
+          data: texto(o, 'data') ?? hojeEmBrasilia(),
+          hora: texto(o, 'hora') ?? horaEmBrasilia(),
+          caixaId,
+        },
+        { caixas, transacoes },
+        randomUUID
+      );
+      const simular = o.simular === true;
+      if (!simular) {
+        await investimento.executarMovimentoInvestimento(plano, {
+          saveTransacao: (t) => servico.saveTransacao(uid, t),
+          saveCofrinho: (c) => servico.saveCofrinho(uid, c),
+          saveCofrinhoMovimento: (id, m) => servico.saveCofrinhoMovimento(uid, id, m),
+        });
+      }
+      return imprimir({ gravado: !simular, ambiente: sessao.ambiente, investimento: { nome: plano.cofrinho.nome, saldo: plano.cofrinho.saldo }, movimento: plano.movimento, transacao: plano.transacao ?? null });
+    }
+
+    case 'excluir': {
+      const id = obrigatorio(o, 'id');
+      const periodo = texto(o, 'mes') ?? mes;
+      const t = (await leituras.lerTransacoes(uid, [periodo])).find((x) => x.id === id);
+      if (!t) throw new ErroDeUso(`Transação ${id} não encontrada em ${periodo}.`);
+      if (t.transferenciaId || t.referenceCardId || t.receitaId || t.descricao?.startsWith('Receita recebida:') ||
+          PREFIXOS_DE_PAGAMENTO_PREVISTO.some((p) => t.descricao?.startsWith(p))) {
+        throw new ErroDeUso('Essa transação é pagamento, recebimento ou transferência: desfaça pela tela, que ajusta a conta ligada a ela.');
+      }
+      // Gêmea antiga (dívida esporádica criada junto com a transação).
+      const gemeas = (await leituras.lerDividas(uid, [periodo])).filter(
+        (d) => d.criadaViaTransacao && d.descricao === t.descricao && Math.abs(d.valorTotal - t.valor) < 0.005 && d.dataVencimento === t.data
+      );
+      const confirmar = o.confirmar === true;
+      if (confirmar) {
+        await servico.deleteTransacao(uid, t.id, periodo);
+        if (gemeas.length === 1) await servico.deleteDivida(uid, gemeas[0].id, periodo);
+      }
+      // A cópia completa vai na saída, para poder restaurar.
+      return imprimir({ excluido: confirmar, ambiente: sessao.ambiente, copia: { transacao: t, dividaGemea: gemeas.length === 1 ? gemeas[0] : null } });
     }
 
     default:
