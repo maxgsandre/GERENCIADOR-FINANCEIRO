@@ -15,7 +15,10 @@ import { Transacao, useFinanceiro } from '../App';
 import CategoriasManager from './CategoriasManager';
 import { caixasDoMes, caixasParaLancar } from '../utils/caixasArquivados';
 import { hojeEmBrasilia, horaEmBrasilia } from '../utils/datas';
+import { ehGastoEsporadico } from '../utils/esporadicos';
 
+
+type FiltroTipo = 'todos' | 'entrada' | 'saida' | 'esporadico';
 export default function TransacoesManager() {
   const confirm = useConfirm();
   const context = useFinanceiro();
@@ -26,7 +29,8 @@ export default function TransacoesManager() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [editingTransacao, setEditingTransacao] = useState<Transacao | null>(null);
   const [isCategoriaDialogOpen, setIsCategoriaDialogOpen] = useState(false);
-  const [filtroTipo, setFiltroTipo] = useState<'todos' | 'entrada' | 'saida'>('todos');
+  // 'esporadico': só as saídas não previstas, as mesmas do card do Dashboard.
+  const [filtroTipo, setFiltroTipo] = useState<FiltroTipo>('todos');
   const [isMobile, setIsMobile] = useState(false);
 
   // Detectar se é mobile
@@ -123,7 +127,6 @@ export default function TransacoesManager() {
     }
   }, [filtroDe, filtroAte]);
   const [novaCategoria, setNovaCategoria] = useState('');
-  const [adicionarDivida, setAdicionarDivida] = useState(false);
   const [isTransferDialogOpen, setIsTransferDialogOpen] = useState(false);
   const [isTransferSubmitting, setIsTransferSubmitting] = useState(false);
   const [formData, setFormData] = useState({
@@ -145,14 +148,6 @@ export default function TransacoesManager() {
     hora: getHoraAtual(),
   });
 
-  // Quando o tipo for 'saida', marcar automaticamente "Adicionar à lista de dívidas"
-  useEffect(() => {
-    if (formData.tipo === 'saida') {
-      setAdicionarDivida(true);
-    } else {
-      setAdicionarDivida(false);
-    }
-  }, [formData.tipo]);
 
   const gerarId = () =>
     (typeof crypto !== 'undefined' && (crypto as any).randomUUID)
@@ -222,27 +217,10 @@ export default function TransacoesManager() {
       }
     }
 
+    // Saídas não previstas já contam como gasto esporádico (utils/esporadicos):
+    // não se cria mais a "dívida esporádica" gêmea de cada transação.
     await saveTransacao(novaTransacao);
-    
-    // Se marcado para adicionar à lista de dívidas e for uma saída
-    if (adicionarDivida && formData.tipo === 'saida') {
-      const novaDivida = {
-        id: gerarId(),
-        descricao: formData.descricao,
-        valorTotal: parseFloat(formData.valor.replace(',', '.')),
-        valorPago: parseFloat(formData.valor.replace(',', '.')), // Já foi pago via transação
-        parcelas: 1,
-        parcelasPagas: 1,
-        valorParcela: parseFloat(formData.valor.replace(',', '.')),
-        dataVencimento: formData.data,
-        tipo: 'total' as 'parcelada' | 'total',
-        categoria: formData.categoria,
-        criadaViaTransacao: true, // Flag para identificar origem
-        pago: true, // Marcar como pago
-      };
-      await saveDivida(novaDivida);
-    }
-    
+
     resetForm();
     setIsSubmitting(false);
   };
@@ -333,7 +311,6 @@ export default function TransacoesManager() {
       hora: getHoraAtual(),
       incluirNoDashboard: true,
     });
-    setAdicionarDivida(false);
     setIsDialogOpen(false);
     setEditingTransacao(null);
   };
@@ -653,7 +630,9 @@ export default function TransacoesManager() {
   // Filtrar transações (por tipo/período, descrição e, se houver, por caixa selecionada)
   const transacoesFiltradas = transacoes.filter(transacao => {
     const passaCaixa = !selectedCaixaId || transacao.caixaId === selectedCaixaId;
-    const passaTipoFiltro = filtroTipo === 'todos' || transacao.tipo === filtroTipo;
+    const passaTipoFiltro =
+      filtroTipo === 'todos' ||
+      (filtroTipo === 'esporadico' ? ehGastoEsporadico(transacao) : transacao.tipo === filtroTipo);
     
     let passaPeriodo = true;
     const dataTransacao = new Date(transacao.data + 'T00:00:00');
@@ -742,12 +721,6 @@ export default function TransacoesManager() {
                     value={formData.tipo} 
                     onValueChange={(value: 'entrada' | 'saida') => {
                       setFormData(prev => ({ ...prev, tipo: value }));
-                      // Quando for saída, marcar automaticamente "Adicionar à lista de dívidas"
-                      if (value === 'saida') {
-                        setAdicionarDivida(true);
-                      } else {
-                        setAdicionarDivida(false);
-                      }
                     }}
                   >
                     <SelectTrigger>
@@ -923,20 +896,6 @@ export default function TransacoesManager() {
                 </Label>
               </div>
 
-              {/* Checkbox para adicionar à lista de dívidas (apenas para saídas) */}
-              {formData.tipo === 'saida' && (
-                <div className="flex items-center space-x-2">
-                  <Switch
-                    id="adicionarDivida"
-                    checked={adicionarDivida}
-                    onCheckedChange={setAdicionarDivida}
-                  />
-                  <Label htmlFor="adicionarDivida" className="text-sm">
-                    Adicionar à lista de dívidas
-                  </Label>
-                </div>
-              )}
-              
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={resetForm}>
                   Cancelar
@@ -1194,14 +1153,15 @@ export default function TransacoesManager() {
               ))}
             </SelectContent>
           </Select>
-          <Select value={filtroTipo} onValueChange={(value: 'todos' | 'entrada' | 'saida') => setFiltroTipo(value)}>
-            <SelectTrigger className="w-full md:w-40">
+          <Select value={filtroTipo} onValueChange={(value: FiltroTipo) => setFiltroTipo(value)}>
+            <SelectTrigger className="w-full md:w-48" aria-label="Tipo de transação">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="todos">Todos</SelectItem>
               <SelectItem value="entrada">Entradas</SelectItem>
               <SelectItem value="saida">Saídas</SelectItem>
+              <SelectItem value="esporadico">Gastos esporádicos</SelectItem>
             </SelectContent>
           </Select>
           
