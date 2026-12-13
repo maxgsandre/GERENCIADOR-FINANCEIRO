@@ -4,6 +4,13 @@ import Register from './Register';
 import ResetPassword from './ResetPassword';
 import FinalizePassword from './FinalizePassword';
 
+/**
+ * App de uso pessoal: criar conta pela tela só com VITE_PERMITIR_CADASTRO=true.
+ * Para fechar de vez, desligue também o cadastro no console do Firebase
+ * (Authentication > Settings > User actions).
+ */
+const CADASTRO_ABERTO = import.meta.env.VITE_PERMITIR_CADASTRO === 'true';
+
 export default function AuthWrapper() {
   const [isLogin, setIsLogin] = useState(true);
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
@@ -23,8 +30,8 @@ export default function AuthWrapper() {
     return <FinalizePassword />;
   }
 
-  return isLogin ? (
-    <Login onToggleMode={() => setIsLogin(false)} />
+  return isLogin || !CADASTRO_ABERTO ? (
+    <Login onToggleMode={CADASTRO_ABERTO ? () => setIsLogin(false) : undefined} />
   ) : (
     <Register onToggleMode={() => setIsLogin(true)} />
   );
