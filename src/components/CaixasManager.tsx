@@ -11,10 +11,12 @@ import { Badge } from './ui/badge';
 import { Separator } from './ui/separator';
 import { Trash2, Plus, Edit, Wallet, PiggyBank, TrendingUp, Percent, DollarSign, CheckCircle, Circle, Calendar, Copy, Loader2, Archive, ArchiveRestore } from 'lucide-react';
 import { descricaoDoRecebimento, receitaFoiRecebida } from '../utils/receitas';
+import { ErroDeInvestimento, executarMovimentoInvestimento, planejarMovimentoInvestimento } from '../operacoes/investimento';
+import type { CofrinhoMovimento } from '../services/firebaseService';
 import { formatarDataBR, hojeEmBrasilia, horaEmBrasilia } from '../utils/datas';
 import { arquivarCaixa, caixasArquivados, caixasDoMes, caixasParaLancar, primeiroCaixaAtivoId, reativarCaixa } from '../utils/caixasArquivados';
 import { corPorSinal } from '../utils/formato';
-import { Caixa, Cofrinho, ReceitaPrevista, useFinanceiro } from '../App';
+import { Caixa, Cofrinho, ReceitaPrevista, Transacao, useFinanceiro } from '../App';
 import { useAuth } from '../contexts/AuthContext';
 import { auth } from '../lib/firebase';
 
@@ -31,6 +33,11 @@ const tiposLabel = {
   carteira: 'Carteira',
   investimento: 'Investimento',
 };
+
+/** Valor do Select para "não mexer em caixa". */
+const SEM_CAIXA = '__sem_caixa__';
+const gerarIdLocal = (): string =>
+  typeof crypto !== 'undefined' && (crypto as any).randomUUID ? (crypto as any).randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 export default function CaixasManager() {
   const confirm = useConfirm();
@@ -90,6 +97,8 @@ export default function CaixasManager() {
     percentualCDI: '',
     cor: '#10b981',
   });
+  // Caixa de onde sai o valor aplicado num investimento novo.
+  const [cofrinhoCaixaId, setCofrinhoCaixaId] = useState<string>(() => primeiroCaixaAtivoId(caixas) ?? SEM_CAIXA);
   const [receitaFormData, setReceitaFormData] = useState({
     descricao: '',
     valor: '',
@@ -238,38 +247,51 @@ export default function CaixasManager() {
   const [aporteData, setAporteData] = useState(hojeEmBrasilia());
   const [aporteHora, setAporteHora] = useState(horaEmBrasilia());
   const [aporteValor, setAporteValor] = useState('');
+  const [aporteCaixaId, setAporteCaixaId] = useState<string>(SEM_CAIXA);
+  const [isSalvandoAporte, setIsSalvandoAporte] = useState(false);
   const abrirAporte = (c: Cofrinho) => {
     setCofrinhoAporte(c);
     setAporteData(hojeEmBrasilia());
     setAporteHora(horaEmBrasilia());
     setAporteValor('');
+    setAporteCaixaId(primeiroCaixaAtivoId(caixas) ?? SEM_CAIXA);
     setIsAporteOpen(true);
   };
-  const confirmarAporte = async () => {
-    if (!cofrinhoAporte) return;
-    const valor = parseFloat(aporteValor);
-    if (!aporteData || isNaN(valor) || valor === 0) return;
-    const atualizado: Cofrinho = {
-      ...cofrinhoAporte,
-      saldo: (cofrinhoAporte.saldo || 0) + valor,
-      aportes: [...(cofrinhoAporte.aportes || []), { data: aporteData, hora: aporteHora, valor }],
-    };
-    await saveCofrinho(atualizado);
-    // Registrar movimento mensal do cofrinho (aporte/retirada)
-    try {
+  const gravadorDeInvestimento = {
+    saveCofrinho,
+    saveTransacao,
+    saveCofrinhoMovimento: async (cofrinhoId: string, m: CofrinhoMovimento) => {
+      if (!currentUser?.uid) return;
       const svc = await import('../services/firebaseService');
-      const movId = ((typeof crypto !== 'undefined' && (crypto as any).randomUUID) ? (crypto as any).randomUUID() : `${Date.now()}`);
-      await (svc as any).saveCofrinhoMovimento?.(currentUser?.uid, atualizado.id, {
-        id: movId,
-        tipo: valor >= 0 ? 'aporte' : 'retirada',
-        valor,
-        data: aporteData,
-        hora: aporteHora,
-      } as any);
-    } catch {}
-    setCofrinhos(prev => prev.map(c => c.id === atualizado.id ? atualizado : c));
-    setIsAporteOpen(false);
-    setCofrinhoAporte(null);
+      await svc.saveCofrinhoMovimento(currentUser.uid, cofrinhoId, m);
+    },
+  };
+  const confirmarAporte = async () => {
+    if (!cofrinhoAporte || isSalvandoAporte) return;
+    const valor = parseFloat(aporteValor.replace(',', '.'));
+    if (!aporteData || isNaN(valor) || valor === 0) return;
+    setIsSalvandoAporte(true);
+    try {
+      const plano = planejarMovimentoInvestimento(
+        {
+          cofrinho: cofrinhoAporte,
+          valor,
+          data: aporteData,
+          hora: aporteHora,
+          caixaId: aporteCaixaId === SEM_CAIXA ? null : aporteCaixaId,
+        },
+        { caixas, transacoes },
+        gerarIdLocal
+      );
+      await executarMovimentoInvestimento(plano, gravadorDeInvestimento);
+      setCofrinhos(prev => prev.map(c => c.id === plano.cofrinho.id ? plano.cofrinho : c));
+      setIsAporteOpen(false);
+      setCofrinhoAporte(null);
+    } catch (erro) {
+      toast.error(erro instanceof ErroDeInvestimento ? erro.message : 'Não foi possível salvar o movimento.');
+    } finally {
+      setIsSalvandoAporte(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -382,21 +404,46 @@ export default function CaixasManager() {
       if (!cofrinhoFormData.valorAplicado) return;
     }
 
+    const valorAplicado = parseFloat(cofrinhoFormData.valorAplicado.replace(',', '.'));
+    // Ao editar, os aportes já feitos continuam valendo (antes eram apagados).
+    const aportesExistentes = editingCofrinho?.aportes || [];
     const novoCofrinho: Cofrinho = {
-      id: editingCofrinho?.id || ((typeof crypto !== 'undefined' && (crypto as any).randomUUID) ? (crypto as any).randomUUID() : Date.now().toString()),
+      id: editingCofrinho?.id || gerarIdLocal(),
       nome: cofrinhoFormData.nome,
-      saldo: parseFloat(cofrinhoFormData.valorAplicado),
+      saldo: valorAplicado + aportesExistentes.reduce((s, a) => s + a.valor, 0),
       tipo: cofrinhoFormData.tipo,
       dataAplicacao: cofrinhoFormData.dataAplicacao || hojeEmBrasilia(),
-      valorAplicado: parseFloat(cofrinhoFormData.valorAplicado),
-      aportes: [],
+      valorAplicado,
+      aportes: aportesExistentes,
       ...(cofrinhoFormData.tipo === 'cdi' && { percentualCDI: parseFloat(cofrinhoFormData.percentualCDI) }),
       rendimentoMensal: 0,
       dataCriacao: editingCofrinho?.dataCriacao || hojeEmBrasilia(),
       cor: cofrinhoFormData.cor,
     };
 
+    // Investimento novo: o valor aplicado sai do caixa escolhido, como um aporte.
+    let transacaoDaAplicacao: Transacao | undefined;
+    if (!editingCofrinho && cofrinhoCaixaId !== SEM_CAIXA) {
+      try {
+        transacaoDaAplicacao = planejarMovimentoInvestimento(
+          {
+            cofrinho: { ...novoCofrinho, saldo: 0 },
+            valor: valorAplicado,
+            data: novoCofrinho.dataAplicacao || hojeEmBrasilia(),
+            hora: horaEmBrasilia(),
+            caixaId: cofrinhoCaixaId,
+          },
+          { caixas, transacoes },
+          gerarIdLocal
+        ).transacao;
+      } catch (erro) {
+        toast.error(erro instanceof ErroDeInvestimento ? erro.message : 'Não foi possível criar o investimento.');
+        return;
+      }
+    }
+
     setIsSubmittingCofrinho(true);
+    if (transacaoDaAplicacao) await saveTransacao(transacaoDaAplicacao);
     await saveCofrinho(novoCofrinho);
     setCofrinhos(prev => {
       const index = prev.findIndex(c => c.id === novoCofrinho.id);
@@ -414,6 +461,7 @@ export default function CaixasManager() {
 
   const resetCofrinhoForm = () => {
     setCofrinhoFormData({ nome: '', tipo: 'cdi', valorAplicado: '', dataAplicacao: hojeEmBrasilia(), percentualCDI: '', cor: '#10b981' });
+    setCofrinhoCaixaId(primeiroCaixaAtivoId(caixas) ?? SEM_CAIXA);
     setEditingCofrinho(null);
     setIsCofrinhoDialogOpen(false);
   };
@@ -1405,6 +1453,23 @@ export default function CaixasManager() {
                     />
                   </div>
                 </div>
+
+                {!editingCofrinho && (
+                  <div className="space-y-2">
+                    <Label>Sair do caixa</Label>
+                    <Select value={cofrinhoCaixaId} onValueChange={setCofrinhoCaixaId}>
+                      <SelectTrigger aria-label="Sair do caixa">
+                        <SelectValue placeholder="Selecione o caixa" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {caixasParaLancar(caixas).map((c) => (
+                          <SelectItem key={c.id} value={c.id}>{c.nome}</SelectItem>
+                        ))}
+                        <SelectItem value={SEM_CAIXA}>Nenhum (já estava aplicado)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
                 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {cofrinhoFormData.tipo === 'cdi' && (
@@ -1660,7 +1725,7 @@ export default function CaixasManager() {
               <p className="text-muted-foreground text-center mb-4">
                 Crie cofrinhos para organizar seus investimentos com rendimento automático.
               </p>
-              <Button onClick={() => setIsCofrinhoDialogOpen(true)}>
+              <Button onClick={() => { resetCofrinhoForm(); setIsCofrinhoDialogOpen(true); }}>
                 <Plus className="h-4 w-4 mr-2" />
                 Criar primeiro cofrinho
               </Button>
@@ -1772,9 +1837,23 @@ export default function CaixasManager() {
           <Input type="number" step="0.01" value={aporteValor} onChange={(e) => setAporteValor(e.target.value)} placeholder="0.00" required />
         </div>
       </div>
+      <div className="space-y-2">
+        <Label>{aporteValor.trim().startsWith('-') ? 'Voltar para o caixa' : 'Sair do caixa'}</Label>
+        <Select value={aporteCaixaId} onValueChange={setAporteCaixaId}>
+          <SelectTrigger aria-label="Caixa do aporte">
+            <SelectValue placeholder="Selecione o caixa" />
+          </SelectTrigger>
+          <SelectContent>
+            {caixasParaLancar(caixas).map((c) => (
+              <SelectItem key={c.id} value={c.id}>{c.nome}</SelectItem>
+            ))}
+            <SelectItem value={SEM_CAIXA}>Nenhum (não mexer em caixa)</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
       <DialogFooter>
         <Button variant="outline" onClick={() => setIsAporteOpen(false)}>Cancelar</Button>
-        <Button onClick={confirmarAporte} disabled={!aporteData || !aporteValor}>Confirmar</Button>
+        <Button onClick={confirmarAporte} disabled={!aporteData || !aporteValor || isSalvandoAporte}>Confirmar</Button>
       </DialogFooter>
     </DialogContent>
   </Dialog>
