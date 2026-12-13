@@ -30,6 +30,7 @@
  *   pagar-fatura     --cartao <nome> --valor 350,55 --caixa <nome> [--competencia AAAA-MM] [--data] [--hora]
  *   investir         --investimento <nome> --valor 1000 (negativo = retirada) [--caixa <nome> | --sem-caixa] [--data] [--hora]
  *   excluir          --id <transação> [--mes] --confirmar                 sem --confirmar só mostra
+ *   cdi              [--valor 13,65]                                      sem --valor só mostra
  */
 import { randomUUID } from 'node:crypto';
 
@@ -420,6 +421,25 @@ const executar = async (sessao: Sessao, comando: string, o: Opcoes) => {
         });
       }
       return imprimir({ gravado: !simular, ambiente: sessao.ambiente, investimento: { nome: plano.cofrinho.nome, saldo: plano.cofrinho.saldo }, movimento: plano.movimento, transacao: plano.transacao ?? null });
+    }
+
+    case 'cdi': {
+      const { CDI_ANUAL_PADRAO } = await import('../../src/utils/cofrinhoCalculations');
+      const atual = await leituras.lerConfiguracoes(uid);
+      const bruto = texto(o, 'valor');
+      if (!bruto) {
+        return imprimir({
+          ambiente: sessao.ambiente,
+          cdiAnual: atual.cdiAnual ?? CDI_ANUAL_PADRAO,
+          informadoEm: atual.cdiAnual != null ? atual.cdiAtualizadoEm ?? null : null,
+          padrao: atual.cdiAnual == null,
+        });
+      }
+      const valor = lerValor(bruto);
+      if (valor <= 0 || valor > 100) throw new ErroDeUso('O CDI vai em % ao ano, por exemplo 13,65.');
+      const simular = o.simular === true;
+      if (!simular) await servico.saveConfiguracoes(uid, { cdiAnual: valor, cdiAtualizadoEm: hojeEmBrasilia() });
+      return imprimir({ gravado: !simular, ambiente: sessao.ambiente, de: atual.cdiAnual ?? null, para: valor });
     }
 
     case 'excluir': {
