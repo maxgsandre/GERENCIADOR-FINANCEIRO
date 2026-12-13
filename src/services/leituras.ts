@@ -8,7 +8,7 @@
  * As janelas de meses são as mesmas dos listeners, para quem lê por aqui ver
  * exatamente o mesmo conjunto de dados que a tela vê.
  */
-import { collection, getDocs } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs } from 'firebase/firestore';
 
 import { db } from '../lib/firebase';
 import type {
@@ -17,6 +17,7 @@ import type {
   Categoria,
   Cofrinho,
   CompraCartao,
+  Configuracoes,
   Divida,
   GastoFixo,
   ReceitaPrevista,
@@ -61,6 +62,10 @@ const lerPorPeriodos = async <T>(
 export const lerCaixas = (uid: string) => lerColecao<Caixa>('users', uid, 'caixas');
 export const lerCategorias = (uid: string) => lerColecao<Categoria>('users', uid, 'categorias');
 export const lerCofrinhos = (uid: string) => lerColecao<Cofrinho>('users', uid, 'cofrinhos');
+export const lerConfiguracoes = async (uid: string): Promise<Configuracoes> => {
+  const snap = await getDoc(doc(db, 'users', uid, 'configuracoes', 'geral'));
+  return snap.exists() ? (snap.data() as Configuracoes) : {};
+};
 export const lerCartoes = (uid: string) => lerColecao<CartaoCredito>('users', uid, 'creditCards');
 export const lerComprasCartao = (uid: string) =>
   lerColecao<CompraCartao>('users', uid, 'creditCardPurchases');
@@ -84,7 +89,7 @@ export const carregarDadosFinanceiros = async (
   uid: string,
   agora: Date = new Date()
 ): Promise<DadosFinanceiros> => {
-  const [caixas, cofrinhos, cartoes, comprasCartao, transacoes, gastosFixos, dividas, receitasPrevistas] =
+  const [caixas, cofrinhos, cartoes, comprasCartao, transacoes, gastosFixos, dividas, receitasPrevistas, configuracoes] =
     await Promise.all([
       lerCaixas(uid),
       lerCofrinhos(uid),
@@ -94,6 +99,7 @@ export const carregarDadosFinanceiros = async (
       lerGastosFixos(uid, periodosAoRedor(agora, JANELA_MESES.gastosFixos)),
       lerDividas(uid, periodosAoRedor(agora, JANELA_MESES.dividas)),
       lerReceitasPrevistas(uid, periodosAoRedor(agora, JANELA_MESES.receitasPrevistas)),
+      lerConfiguracoes(uid),
     ]);
 
   const transacoesUnicas = Array.from(new Map(transacoes.map((t) => [t.id, t])).values());
@@ -107,5 +113,6 @@ export const carregarDadosFinanceiros = async (
     gastosFixos,
     dividas,
     receitasPrevistas,
+    ...(configuracoes.cdiAnual != null ? { cdiAnual: configuracoes.cdiAnual } : {}),
   };
 };
