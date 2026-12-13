@@ -30,6 +30,7 @@ export default function Dashboard() {
     cartoes,
     comprasCartao,
     receitasPrevistas,
+    cdiAnual,
     // O mês vem do contexto: trocar aqui vale para todas as telas.
     selectedMonth,
     setSelectedMonth,
@@ -74,7 +75,7 @@ export default function Dashboard() {
     return sum + (inicial + totalMes);
   }, 0);
 
-  const totalCofrinhos = cofrinhos.reduce((sum, cofrinho) => sum + (cofrinho.tipo === 'cdi' ? computeCdiSaldoLiquido(cofrinho) : cofrinho.saldo), 0);
+  const totalCofrinhos = cofrinhos.reduce((sum, cofrinho) => sum + (cofrinho.tipo === 'cdi' ? computeCdiSaldoLiquido(cofrinho, cdiAnual) : cofrinho.saldo), 0);
   // Total em Caixas: apenas caixas, sem cofrinhos
   const totalCaixas = totalCaixasSomenteCaixas;
   
@@ -82,11 +83,11 @@ export default function Dashboard() {
   const totalInvestimentos = totalCofrinhos;
   
   // Rendimentos mensais (aprox) para exibição de resumo financeiro
-  const totalRendimentoMensal = cofrinhos.reduce((sum, c) => sum + (c.tipo === 'cdi' ? computeCdiRendimentoMensal(c) : (c.rendimentoMensal || 0)), 0);
+  const totalRendimentoMensal = cofrinhos.reduce((sum, c) => sum + (c.tipo === 'cdi' ? computeCdiRendimentoMensal(c, cdiAnual) : (c.rendimentoMensal || 0)), 0);
   // Rendimento total acumulado dos cofrinhos (desde a aplicação)
   const totalRendimentoAcumulado = cofrinhos.reduce((sum, c) => {
     if (c.tipo === 'cdi') {
-      const saldoLiq = computeCdiSaldoLiquido(c);
+      const saldoLiq = computeCdiSaldoLiquido(c, cdiAnual);
       const principal = principalOf(c);
       return sum + Math.max(0, saldoLiq - principal);
     }
@@ -616,8 +617,8 @@ export default function Dashboard() {
           
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-4">
             {cofrinhos.map((cofrinho) => {
-              const saldoMostrar = cofrinho.tipo === 'cdi' ? computeCdiSaldoLiquido(cofrinho) : cofrinho.saldo;
-              const rendimentoMesMostrar = cofrinho.tipo === 'cdi' ? computeCdiRendimentoMensal(cofrinho) : (cofrinho.rendimentoMensal || 0);
+              const saldoMostrar = cofrinho.tipo === 'cdi' ? computeCdiSaldoLiquido(cofrinho, cdiAnual) : cofrinho.saldo;
+              const rendimentoMesMostrar = cofrinho.tipo === 'cdi' ? computeCdiRendimentoMensal(cofrinho, cdiAnual) : (cofrinho.rendimentoMensal || 0);
               return (
                 <Card key={cofrinho.id} className="relative">
                   <CardContent className="p-4">
