@@ -16,7 +16,7 @@ import type {
   Transacao,
 } from '../App';
 import { caixasDoMes } from './caixasArquivados';
-import { caixaSaldoNoMes, computeCdiSaldoLiquido } from './cofrinhoCalculations';
+import { CDI_ANUAL_PADRAO, caixaSaldoNoMes, computeCdiSaldoLiquido } from './cofrinhoCalculations';
 import { parseDataLocal, periodoDe } from './datas';
 import { gastosEsporadicosDoMes } from './esporadicos';
 import { getDividasDoMes, getMonthlyDue, mapPurchasesAsDividas } from './monthlyCalculations';
@@ -30,6 +30,8 @@ export interface DadosFinanceiros {
   comprasCartao: CompraCartao[];
   cartoes: CartaoCredito[];
   cofrinhos: Cofrinho[];
+  /** CDI anual informado pelo usuário; sem ele, CDI_ANUAL_PADRAO. */
+  cdiAnual?: number;
 }
 
 export interface ResumoDoMes {
@@ -112,7 +114,7 @@ export const calcularResumoDoMes = (dados: DadosFinanceiros, mes: string): Resum
   const totalGastos = totalFixos + dividasParceladas + dividasEsporadicas;
 
   const investimentos = cofrinhos.reduce(
-    (s, c) => s + (c.tipo === 'cdi' ? computeCdiSaldoLiquido(c) : c.saldo),
+    (s, c) => s + (c.tipo === 'cdi' ? computeCdiSaldoLiquido(c, dados.cdiAnual ?? CDI_ANUAL_PADRAO) : c.saldo),
     0
   );
 
