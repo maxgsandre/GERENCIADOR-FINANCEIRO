@@ -75,7 +75,9 @@ test('desfazer aporte e excluir investimento devolvem o dinheiro ao caixa', asyn
   await confirmar(page);
   // O cartão fica atrás do modal; toContainText não exige que esteja visível.
   await expect(card(page, 'Reserva E2E')).toContainText('100,00');
-  await page.getByRole('button', { name: 'Cancelar' }).click();
+  // A confirmação também tem "Cancelar": espera ela sumir e clica no da edição.
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await page.getByRole('dialog', { name: 'Editar Cofrinho' }).getByRole('button', { name: 'Cancelar' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(card(page, 'Reserva E2E')).toContainText('100,00');
   await esperarValorDoCard(page, 'Total Geral', totalAntes);
