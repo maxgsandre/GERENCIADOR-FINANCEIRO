@@ -17,6 +17,7 @@ import CategoriasManager from './CategoriasManager';
 import { useAuth } from '../contexts/AuthContext';
 import { caixasParaLancar, primeiroCaixaAtivoId } from '../utils/caixasArquivados';
 import { hojeEmBrasilia, horaEmBrasilia } from '../utils/datas';
+import { semPagamento, transacaoDoPagamento } from '../utils/pagamentosFixos';
 
 /** Mesmo id pode existir em vários meses (replicação). Usar id + período em atualizações otimistas. */
 function periodoGasto(g: GastoFixo, fallbackMes: string) {
@@ -36,7 +37,7 @@ export default function GastosFixosManager() {
   const context = useFinanceiro();
   const { currentUser } = useAuth();
 
-  const { gastosFixos, setGastosFixos, categorias, saveGastoFixo, deleteGastoFixo, saveCategoria, caixas, dividas, setDividas, saveDivida, saveTransacao, transacoes, cartoes, comprasCartao, saveCompraCartao } = context;
+  const { gastosFixos, setGastosFixos, categorias, saveGastoFixo, deleteGastoFixo, saveCategoria, caixas, dividas, setDividas, saveDivida, saveTransacao, deleteTransacao, transacoes, cartoes, comprasCartao, saveCompraCartao } = context;
   
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isCategoriaDialogOpen, setIsCategoriaDialogOpen] = useState(false);
@@ -657,23 +658,23 @@ export default function GastosFixosManager() {
   const excluirPagamento = async (pagamentoId: string) => {
     if (!editingGasto || !editingGasto.pagamentos) return;
     
-    if (!(await confirm('Tem certeza que deseja excluir este pagamento?'))) return;
-    
-    // Filtrar o pagamento específico
-    const pagamentosAtualizados = editingGasto.pagamentos.filter(p => p.id !== pagamentoId);
-    const valorTotalPago = pagamentosAtualizados.reduce((sum, p) => sum + p.valor, 0);
-    
-    // Criar gasto atualizado
+    const pagamento = editingGasto.pagamentos.find(p => p.id === pagamentoId);
+    if (!pagamento) return;
+    // A saída que pagou é apagada junto: o dinheiro volta para o caixa.
+    const transacao = transacaoDoPagamento(editingGasto, pagamento, (transacoes || []) as Transacao[]);
+    const aviso = transacao
+      ? `Excluir este pagamento? A saída de R$ ${transacao.valor.toFixed(2).replace('.', ',')} em ${transacao.data.split('-').reverse().join('/')} também será apagada e o valor volta para o caixa.`
+      : 'Tem certeza que deseja excluir este pagamento?';
+    if (!(await confirm(aviso))) return;
+
     const gastoAtualizado: GastoFixo = {
-      ...editingGasto,
-      pagamentos: pagamentosAtualizados,
-      valorPago: valorTotalPago,
-      pago: valorTotalPago >= editingGasto.valor,
+      ...semPagamento(editingGasto, pagamentoId),
       periodo: (editingGasto as any)?.periodo || selectedMonth
     };
-    
+
     // Salvar no banco
     await saveGastoFixo(gastoAtualizado);
+    if (transacao) await deleteTransacao(transacao.id);
     
     // Atualizar estado global (seguindo o padrão do projeto)
     const periodoAlvo = (editingGasto as any)?.periodo || selectedMonth;
@@ -753,6 +754,11 @@ export default function GastosFixosManager() {
       // Para gastos manuais normais
       let gastoAtualizado: GastoFixo;
       
+      // Id da saída já aqui, para o pagamento guardar o vínculo com ela.
+      const caixaDoPagamento = caixas?.find(c => c.id === caixaPagamento);
+      const transacaoId = (typeof crypto !== 'undefined' && (crypto as any).randomUUID) ? (crypto as any).randomUUID() : Date.now().toString();
+      const vinculo = caixaDoPagamento ? { transacaoId } : {};
+
       // Se já tem array pagamentos (gasto migrado ou novo)
       if (gastoSelecionado.pagamentos) {
         const novoPagamento: Pagamento = {
@@ -760,7 +766,8 @@ export default function GastosFixosManager() {
           valor: valorPago,
           data: dataPagamento,
           hora: horaPagamento,
-          descricao: descricaoPagamento || 'Pagamento manual'
+          descricao: descricaoPagamento || 'Pagamento manual',
+          ...vinculo,
         };
         
         const pagamentosAtualizados = [...(gastoSelecionado.pagamentos || []), novoPagamento];
@@ -780,7 +787,8 @@ export default function GastosFixosManager() {
           valor: valorPago,
           data: dataPagamento,
           hora: horaPagamento,
-          descricao: descricaoPagamento || 'Pagamento migrado'
+          descricao: descricaoPagamento || 'Pagamento migrado',
+          ...vinculo,
         };
         
         gastoAtualizado = {
@@ -804,15 +812,14 @@ export default function GastosFixosManager() {
       );
       
       // Atualizar saldo do caixa e criar transação automaticamente
-      const caixaAtual = caixas?.find(c => c.id === caixaPagamento);
-      if (caixaAtual) {
+      if (caixaDoPagamento) {
         // Criar transação automaticamente para o pagamento
         const descricaoTransacao = descricaoPagamento 
           ? `Gasto Fixo: ${gastoSelecionado.descricao} - ${descricaoPagamento}`
           : `Gasto Fixo: ${gastoSelecionado.descricao}`;
         
         const novaTransacao: Transacao = {
-          id: (typeof crypto !== 'undefined' && (crypto as any).randomUUID) ? (crypto as any).randomUUID() : Date.now().toString(),
+          id: transacaoId,
           caixaId: caixaPagamento,
           tipo: 'saida',
           valor: valorPago,
