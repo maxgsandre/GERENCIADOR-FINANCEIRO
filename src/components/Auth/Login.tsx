@@ -11,7 +11,8 @@ import { useAuth } from '../../contexts/AuthContext';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '../ui/dialog';
 
 interface LoginProps {
-  onToggleMode: () => void;
+  /** Sem ele, a tela não oferece "Criar conta". */
+  onToggleMode?: () => void;
 }
 
 export default function Login({ onToggleMode }: LoginProps) {
@@ -217,20 +218,24 @@ export default function Login({ onToggleMode }: LoginProps) {
             </div>
           </form>
           
-          <Separator />
-          
-          <div className="text-center">
-            <p className="text-sm text-muted-foreground">
-              Não tem uma conta?{' '}
-              <Button
-                variant="link"
-                className="p-0 h-auto font-normal"
-                onClick={onToggleMode}
-              >
-                Criar conta
-              </Button>
-            </p>
-          </div>
+          {onToggleMode && (
+            <>
+              <Separator />
+
+              <div className="text-center">
+                <p className="text-sm text-muted-foreground">
+                  Não tem uma conta?{' '}
+                  <Button
+                    variant="link"
+                    className="p-0 h-auto font-normal"
+                    onClick={onToggleMode}
+                  >
+                    Criar conta
+                  </Button>
+                </p>
+              </div>
+            </>
+          )}
         </CardContent>
       </Card>
     </div>
