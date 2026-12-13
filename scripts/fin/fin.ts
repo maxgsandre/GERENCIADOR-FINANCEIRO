@@ -211,7 +211,6 @@ const executar = async (sessao: Sessao, comando: string, o: Opcoes) => {
       const simular = o.simular === true;
       if (!simular) {
         await executarLancamento(plano, {
-          saveCaixa: (c) => servico.saveCaixa(uid, c),
           saveTransacao: (t) => servico.saveTransacao(uid, t),
           saveDivida: (d) => servico.saveDivida(uid, d),
         });
