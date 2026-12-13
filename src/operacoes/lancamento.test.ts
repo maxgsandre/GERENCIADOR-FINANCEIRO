@@ -43,20 +43,9 @@ describe('planejarLancamento', () => {
     });
   });
 
-  it('saida: cria a divida esporadica ja paga, como a tela faz por padrao', () => {
+  it('saida nao cria mais a divida gemea: o esporadico vem da transacao', () => {
     const plano = planejarLancamento(base, { caixas, transacoes }, gerarId);
-    expect(plano.divida).toMatchObject({
-      descricao: 'Gasolina',
-      valorTotal: 80,
-      valorPago: 80,
-      parcelas: 1,
-      parcelasPagas: 1,
-      tipo: 'total',
-      dataVencimento: `${MES}-20`,
-      categoria: 'Transporte',
-      criadaViaTransacao: true,
-      pago: true,
-    });
+    expect(plano).not.toHaveProperty('divida');
   });
 
   it('o saldo vem do mes calculado, nao do campo antigo, e o caixa nao e alterado', () => {
@@ -66,15 +55,9 @@ describe('planejarLancamento', () => {
     expect(plano.caixa).toBe(caixas[0]);
   });
 
-  it('entrada: soma ao saldo e nao cria divida', () => {
+  it('entrada: soma ao saldo', () => {
     const plano = planejarLancamento({ ...base, tipo: 'entrada', valor: 100 }, { caixas, transacoes }, gerarId);
-    expect(plano.divida).toBeUndefined();
     expect(plano.saldoDepois).toBeCloseTo(1749.5, 2);
-  });
-
-  it('saida sem a lista de dividas, quando pedido', () => {
-    const plano = planejarLancamento({ ...base, adicionarDivida: false }, { caixas, transacoes }, gerarId);
-    expect(plano.divida).toBeUndefined();
   });
 
   it('fora do Dashboard marca ignorarDashboard', () => {
@@ -119,14 +102,13 @@ describe('planejarLancamento', () => {
 });
 
 describe('executarLancamento', () => {
-  it('grava transacao e divida, nessa ordem, sem mexer no caixa', async () => {
+  it('grava so a transacao, sem mexer no caixa nem criar divida', async () => {
     const ordem: string[] = [];
     const plano = planejarLancamento(base, { caixas, transacoes }, gerarId);
     await executarLancamento(plano, {
       saveTransacao: async () => void ordem.push('transacao'),
-      saveDivida: async () => void ordem.push('divida'),
     });
-    expect(ordem).toEqual(['transacao', 'divida']);
+    expect(ordem).toEqual(['transacao']);
   });
 });
 
