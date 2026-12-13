@@ -1,6 +1,7 @@
 import { utils as XLSXUtils, writeFile as xlsxWriteFile, WorkBook, WorkSheet } from 'xlsx-js-style';
 import { Caixa, Transacao, Divida, ReceitaPrevista, CompraCartao, CartaoCredito, GastoFixo, Cofrinho } from '../App';
 import { getDividasDoMes, getMonthlyDue, parseYYYYMM, ymToIndex } from './monthlyCalculations';
+import { gastosEsporadicosDoMes } from './esporadicos';
 import { caixasDoMes } from './caixasArquivados';
 import {
   caixaSaldoNoMes,
@@ -396,7 +397,28 @@ export function buildWorkbook(payload: ExportPayload) {
 
   const dividasMes = getDividasDoMes(dividas, month);
   const parceladasMes = dividasMes.filter(d => d.tipo === 'parcelada');
-  const esporadicasMes = dividasMes.filter(d => d.tipo === 'total');
+  // Esporádicos: saídas não previstas + dívidas "total" cadastradas à mão. As
+  // saídas entram na aba de dívidas como linhas já pagas, no dia em que saíram.
+  const esporadicosMes = gastosEsporadicosDoMes(transacoesMes, dividasMes, month);
+  const esporadicasMes: Divida[] = [
+    ...esporadicosMes.dividas,
+    ...esporadicosMes.transacoes.map(
+      (t): Divida => ({
+        id: t.id,
+        descricao: t.descricao,
+        categoria: t.categoria,
+        tipo: 'total',
+        valorTotal: t.valor,
+        valorPago: t.valor,
+        valorParcela: t.valor,
+        parcelas: 1,
+        parcelasPagas: 1,
+        dataVencimento: t.data,
+        periodo: month,
+        pago: true,
+      })
+    ),
+  ];
 
   const { y: selY, m: selM } = parseYYYYMM(month);
   const parcelasCartaoMes = comprasCartao
