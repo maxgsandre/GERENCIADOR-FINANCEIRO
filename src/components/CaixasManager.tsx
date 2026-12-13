@@ -16,6 +16,7 @@ import type { CofrinhoMovimento } from '../services/firebaseService';
 import { formatarDataBR, hojeEmBrasilia, horaEmBrasilia } from '../utils/datas';
 import { arquivarCaixa, caixasArquivados, caixasDoMes, caixasParaLancar, primeiroCaixaAtivoId, reativarCaixa } from '../utils/caixasArquivados';
 import { corPorSinal } from '../utils/formato';
+import { computeCdiDetalhe, principalOf, type DetalheCdi } from '../utils/cofrinhoCalculations';
 import { Caixa, Cofrinho, ReceitaPrevista, Transacao, useFinanceiro } from '../App';
 import { useAuth } from '../contexts/AuthContext';
 import { auth } from '../lib/firebase';
@@ -61,6 +62,9 @@ export default function CaixasManager() {
     goToTab,
     transacoes,
     saveTransacao,
+    cdiAnual,
+    cdiAtualizadoEm,
+    saveCdiAnual,
   } = context;
 
   // Mês selecionado para exibição
@@ -111,9 +115,6 @@ export default function CaixasManager() {
     maximumFractionDigits: 2,
   });
 
-  // Helpers: CDI/IOF/IR
-  const CDI_ANUAL_PERCENT = 10.75; // fixo conforme solicitado
-  const dailyRateFromAnnual = (annualPercent: number) => Math.pow(1 + annualPercent / 100, 1 / 252) - 1;
   // Helpers de mês (YYYY-MM) para cálculo de saldo mensal por caixa
   const ymToIndex = (y: number, m: number) => y * 12 + (m - 1);
   const parseYM = (ym: string) => {
@@ -172,23 +173,6 @@ export default function CaixasManager() {
     }
     return currentInitial;
   };
-  const approxBusinessDays = (from: string, to: string) => {
-    const d1 = new Date(from + 'T00:00:00');
-    const d2 = new Date(to + 'T00:00:00');
-    const diffDays = Math.max(0, Math.floor((d2.getTime() - d1.getTime()) / 86400000));
-    return Math.max(0, Math.round(diffDays * (252 / 365)));
-  };
-  const iofRateForDays = (daysSince: number) => {
-    if (daysSince >= 30) return 0;
-    const remain = 30 - daysSince; // 30..1
-    return Math.max(0, remain / 30);
-  };
-  const irRateForDays = (daysSince: number) => {
-    if (daysSince <= 180) return 0.225;
-    if (daysSince <= 360) return 0.20;
-    if (daysSince <= 720) return 0.175;
-    return 0.15;
-  };
   const todayStr = hojeEmBrasilia();
   const computeManualRendimento = (cofrinho: Cofrinho) => {
     if (!cofrinho || cofrinho.tipo !== 'manual') return { rendimentoPercentual: 0, totalInvestido: 0 };
@@ -201,34 +185,34 @@ export default function CaixasManager() {
     return { rendimentoPercentual, totalInvestido };
   };
 
-  const computeCdiRendimento = (cofrinho: Cofrinho) => {
-    if (!cofrinho || (cofrinho.tipo !== 'cdi')) return { saldoLiquido: cofrinho?.saldo || 0, rendimentoLiquido: 0, rendimentoBruto: 0, totalIR: 0, totalIOF: 0, principal: (cofrinho?.valorAplicado || 0) + (cofrinho?.aportes?.reduce((s,a)=>s+a.valor,0) || 0) };
-    const percentOfCDI = cofrinho.percentualCDI || 0;
-    const baseDaily = dailyRateFromAnnual(CDI_ANUAL_PERCENT);
-    const daily = baseDaily * (percentOfCDI / 100);
-    const aportes = [
-      ...(cofrinho.valorAplicado && cofrinho.dataAplicacao ? [{ data: cofrinho.dataAplicacao, valor: cofrinho.valorAplicado }] : []),
-      ...(cofrinho.aportes || [])
-    ];
-    const principal = aportes.reduce((s,a)=>s + a.valor, 0);
-    let rendimentoBruto = 0;
-    let totalIR = 0;
-    let totalIOF = 0;
-    for (const ap of aportes) {
-      const nBiz = approxBusinessDays(ap.data, todayStr);
-      const fator = Math.pow(1 + daily, nBiz);
-      const rendBrutoAp = ap.valor * (fator - 1);
-      const daysSince = Math.max(0, Math.floor((new Date(todayStr).getTime() - new Date(ap.data).getTime())/86400000));
-      const iof = iofRateForDays(daysSince) * rendBrutoAp;
-      const baseIr = rendBrutoAp - iof;
-      const ir = Math.max(0, baseIr) * irRateForDays(daysSince);
-      rendimentoBruto += rendBrutoAp;
-      totalIOF += iof;
-      totalIR += ir;
+  const computeCdiRendimento = (cofrinho: Cofrinho): DetalheCdi => {
+    if (cofrinho.tipo === 'cdi') return computeCdiDetalhe(cofrinho, cdiAnual);
+    const principal = principalOf(cofrinho);
+    return { principal, rendimentoBruto: 0, totalIOF: 0, totalIR: 0, rendimentoLiquido: 0, saldoLiquido: cofrinho.saldo || 0 };
+  };
+
+  // CDI anual: editável aqui, guardado nas configurações do usuário.
+  const [cdiTexto, setCdiTexto] = useState('');
+  const [isSalvandoCdi, setIsSalvandoCdi] = useState(false);
+  useEffect(() => {
+    setCdiTexto(cdiAnual.toLocaleString('pt-BR', { maximumFractionDigits: 2 }));
+  }, [cdiAnual]);
+  const salvarCdi = async () => {
+    const valor = Number(cdiTexto.replace(/\./g, '').replace(',', '.'));
+    if (!Number.isFinite(valor) || valor <= 0 || valor > 100) {
+      toast.error('Informe o CDI anual em %, por exemplo 13,65.');
+      return;
     }
-    const rendimentoLiquido = Math.max(0, rendimentoBruto - totalIOF - totalIR);
-    const saldoLiquido = principal + rendimentoLiquido;
-    return { saldoLiquido, rendimentoLiquido, rendimentoBruto, totalIR, totalIOF, principal };
+    if (Math.abs(valor - cdiAnual) < 0.0001 && cdiAtualizadoEm) return;
+    setIsSalvandoCdi(true);
+    try {
+      await saveCdiAnual(valor);
+      toast.success(`CDI atualizado para ${valor.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}% a.a.`);
+    } catch (e) {
+      toast.error('Não foi possível salvar o CDI: ' + (e as Error).message);
+    } finally {
+      setIsSalvandoCdi(false);
+    }
   };
 
   const elapsedLabel = (cofrinho: Cofrinho) => {
@@ -1383,6 +1367,25 @@ export default function CaixasManager() {
             <p className="text-muted-foreground">
               Seus investimentos com rendimento automático (não somados ao total geral)
             </p>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <Label htmlFor="cdi-anual" className="text-sm">CDI atual (% a.a.)</Label>
+              <Input
+                id="cdi-anual"
+                inputMode="decimal"
+                value={cdiTexto}
+                onChange={(e) => setCdiTexto(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') void salvarCdi(); }}
+                className="w-24 h-8"
+              />
+              <Button size="sm" variant="outline" onClick={() => void salvarCdi()} disabled={isSalvandoCdi}>
+                {isSalvandoCdi ? 'Salvando...' : 'Salvar CDI'}
+              </Button>
+              <span className="text-xs text-muted-foreground">
+                {cdiAtualizadoEm
+                  ? `Informado em ${formatarDataBR(cdiAtualizadoEm)}`
+                  : 'Valor padrão: informe o CDI atual'}
+              </span>
+            </div>
           </div>
           
           <Dialog open={isCofrinhoDialogOpen} onOpenChange={setIsCofrinhoDialogOpen}>
