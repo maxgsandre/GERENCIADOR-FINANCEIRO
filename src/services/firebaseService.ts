@@ -1579,6 +1579,15 @@ export const saveCofrinhoMovimento = async (
   await setDoc(doc(db, 'users', userId, 'cofrinhos', cofrinhoId, 'movimentos', periodo, 'itens', movimento.id), payload);
 };
 
+export const deleteCofrinhoMovimento = async (
+  userId: string,
+  cofrinhoId: string,
+  movimentoId: string,
+  periodo: string
+) => {
+  await deleteDoc(doc(db, 'users', userId, 'cofrinhos', cofrinhoId, 'movimentos', periodo, 'itens', movimentoId));
+};
+
 export const subscribeCofrinhoMovimentos = (
   userId: string,
   cofrinhoId: string,
