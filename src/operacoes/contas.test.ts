@@ -32,6 +32,7 @@ describe('planejarPagamentoFixo', () => {
     expect(p.gasto).toMatchObject({ pago: true, valorPago: 146.69 });
     expect(p.gasto.pagamentos).toHaveLength(1);
     expect(p.gasto.pagamentos?.[0]).toMatchObject({ valor: 146.69, ...quando, descricao: 'Pagamento manual' });
+    expect(p.gasto.pagamentos?.[0].transacaoId).toBe(p.transacao.id);
     expect(p.transacao).toMatchObject({
       caixaId: 'neon',
       tipo: 'saida',
