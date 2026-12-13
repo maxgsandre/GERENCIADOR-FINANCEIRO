@@ -10,7 +10,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Badge } from './ui/badge';
 import { Separator } from './ui/separator';
 import { Trash2, Plus, Edit, Wallet, PiggyBank, TrendingUp, Percent, DollarSign, CheckCircle, Circle, Calendar, Copy, Loader2, Archive, ArchiveRestore } from 'lucide-react';
-import { formatarDataBR } from '../utils/datas';
+import { descricaoDoRecebimento, receitaFoiRecebida } from '../utils/receitas';
+import { formatarDataBR, hojeEmBrasilia, horaEmBrasilia } from '../utils/datas';
 import { arquivarCaixa, caixasArquivados, caixasDoMes, caixasParaLancar, primeiroCaixaAtivoId, reativarCaixa } from '../utils/caixasArquivados';
 import { corPorSinal } from '../utils/formato';
 import { Caixa, Cofrinho, ReceitaPrevista, useFinanceiro } from '../App';
@@ -85,7 +86,7 @@ export default function CaixasManager() {
     nome: '',
     tipo: 'cdi' as 'cdi' | 'manual',
     valorAplicado: '',
-    dataAplicacao: new Date().toISOString().slice(0,10),
+    dataAplicacao: hojeEmBrasilia(),
     percentualCDI: '',
     cor: '#10b981',
   });
@@ -179,7 +180,7 @@ export default function CaixasManager() {
     if (daysSince <= 720) return 0.175;
     return 0.15;
   };
-  const todayStr = new Date().toISOString().slice(0,10);
+  const todayStr = hojeEmBrasilia();
   const computeManualRendimento = (cofrinho: Cofrinho) => {
     if (!cofrinho || cofrinho.tipo !== 'manual') return { rendimentoPercentual: 0, totalInvestido: 0 };
     // "Valor investido" = valor inicial aplicado (fixo, não soma aportes)
@@ -234,13 +235,13 @@ export default function CaixasManager() {
   // Modal de Aporte
   const [isAporteOpen, setIsAporteOpen] = useState(false);
   const [cofrinhoAporte, setCofrinhoAporte] = useState<Cofrinho | null>(null);
-  const [aporteData, setAporteData] = useState(new Date().toISOString().slice(0,10));
-  const [aporteHora, setAporteHora] = useState(new Date().toTimeString().slice(0,5));
+  const [aporteData, setAporteData] = useState(hojeEmBrasilia());
+  const [aporteHora, setAporteHora] = useState(horaEmBrasilia());
   const [aporteValor, setAporteValor] = useState('');
   const abrirAporte = (c: Cofrinho) => {
     setCofrinhoAporte(c);
-    setAporteData(new Date().toISOString().slice(0,10));
-    setAporteHora(new Date().toTimeString().slice(0,5));
+    setAporteData(hojeEmBrasilia());
+    setAporteHora(horaEmBrasilia());
     setAporteValor('');
     setIsAporteOpen(true);
   };
@@ -281,7 +282,7 @@ export default function CaixasManager() {
     // Novo comportamento: editar o valor define o valor inicial do mês selecionado
     const valorInicialMes = parseFloat(formData.saldo.replace(',', '.'));
     const caixaId = editingCaixa?.id || ((typeof crypto !== 'undefined' && (crypto as any).randomUUID) ? (crypto as any).randomUUID() : Date.now().toString());
-    const caixaExistente = editingCaixa || { id: caixaId, nome: formData.nome, saldo: 0, tipo: formData.tipo } as Caixa;
+    const caixaExistente = editingCaixa || { id: caixaId, nome: formData.nome, tipo: formData.tipo } as Caixa;
     const initialByMonth = { ...(caixaExistente.initialByMonth || {}) } as Record<string, number>;
     initialByMonth[selectedMonth] = valorInicialMes;
 
@@ -290,8 +291,6 @@ export default function CaixasManager() {
       id: caixaId,
       nome: formData.nome,
       tipo: formData.tipo,
-      // Mantemos saldo legado inalterado; exibição mensal usa initialByMonth + extrato
-      saldo: caixaExistente.saldo ?? 0,
       initialByMonth,
     };
 
@@ -388,12 +387,12 @@ export default function CaixasManager() {
       nome: cofrinhoFormData.nome,
       saldo: parseFloat(cofrinhoFormData.valorAplicado),
       tipo: cofrinhoFormData.tipo,
-      dataAplicacao: cofrinhoFormData.dataAplicacao || new Date().toISOString().slice(0,10),
+      dataAplicacao: cofrinhoFormData.dataAplicacao || hojeEmBrasilia(),
       valorAplicado: parseFloat(cofrinhoFormData.valorAplicado),
       aportes: [],
       ...(cofrinhoFormData.tipo === 'cdi' && { percentualCDI: parseFloat(cofrinhoFormData.percentualCDI) }),
       rendimentoMensal: 0,
-      dataCriacao: editingCofrinho?.dataCriacao || new Date().toISOString().split('T')[0],
+      dataCriacao: editingCofrinho?.dataCriacao || hojeEmBrasilia(),
       cor: cofrinhoFormData.cor,
     };
 
@@ -414,7 +413,7 @@ export default function CaixasManager() {
   };
 
   const resetCofrinhoForm = () => {
-    setCofrinhoFormData({ nome: '', tipo: 'cdi', valorAplicado: '', dataAplicacao: new Date().toISOString().slice(0,10), percentualCDI: '', cor: '#10b981' });
+    setCofrinhoFormData({ nome: '', tipo: 'cdi', valorAplicado: '', dataAplicacao: hojeEmBrasilia(), percentualCDI: '', cor: '#10b981' });
     setEditingCofrinho(null);
     setIsCofrinhoDialogOpen(false);
   };
@@ -425,7 +424,7 @@ export default function CaixasManager() {
       nome: cofrinho.nome,
       tipo: cofrinho.tipo || 'cdi',
       valorAplicado: (cofrinho.valorAplicado ?? cofrinho.saldo).toString(),
-      dataAplicacao: cofrinho.dataAplicacao || new Date().toISOString().slice(0,10),
+      dataAplicacao: cofrinho.dataAplicacao || hojeEmBrasilia(),
       percentualCDI: (cofrinho.percentualCDI ?? '').toString(),
       cor: cofrinho.cor,
     });
@@ -574,8 +573,8 @@ export default function CaixasManager() {
       setCaixaReceita(primeiroCaixaAtivoId(caixas));
       // Data/hora padrão: hoje, como nos outros fluxos (gastos/dividas)
       const agora = new Date();
-      const hojeStr = agora.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }).split('/').reverse().join('-');
-      const horaStr = agora.toTimeString().slice(0,5);
+      const hojeStr = hojeEmBrasilia(agora);
+      const horaStr = horaEmBrasilia(agora);
       setDataRecebimento(hojeStr);
       setHoraRecebimento(horaStr);
       setIsReceitaPagamentoOpen(true);
@@ -598,22 +597,19 @@ export default function CaixasManager() {
       const caixaSelecionado = caixas.find(c => c.id === caixaReceita);
       if (!caixaSelecionado) return;
 
-      // Atualizar saldo do caixa
-      const novoSaldo = caixaSelecionado.saldo + receitaSelecionada.valor;
-      await saveCaixa({ ...caixaSelecionado, saldo: novoSaldo });
-
       // Criar transação de entrada usando a data/hora escolhidas
-      const dataTransacao = dataRecebimento || new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }).split('/').reverse().join('-');
-      const horaTransacao = horaRecebimento || new Date().toTimeString().slice(0,5);
+      const dataTransacao = dataRecebimento || hojeEmBrasilia();
+      const horaTransacao = horaRecebimento || horaEmBrasilia();
       await saveTransacao({
         id: (typeof crypto !== 'undefined' && (crypto as any).randomUUID) ? (crypto as any).randomUUID() : Date.now().toString(),
         caixaId: caixaReceita,
         tipo: 'entrada',
         valor: receitaSelecionada.valor,
-        descricao: `Receita recebida: ${receitaSelecionada.descricao}`,
+        descricao: descricaoDoRecebimento(receitaSelecionada),
         categoria: 'Receitas',
         data: dataTransacao,
         hora: horaTransacao,
+        receitaId: receitaSelecionada.id,
       });
 
       // Marcar receita como recebida e guardar o caixaId
@@ -637,17 +633,10 @@ export default function CaixasManager() {
       return;
     }
     
-    const transacoesReceitas = (transacoes as any[]).filter(t => 
-      t.descricao && t.descricao.includes('Receita recebida:')
-    );
-    
     // Para cada receita marcada como recebida, verificar se tem transação correspondente
     (receitasPrevistas as ReceitaPrevista[]).forEach(receita => {
       if (receita.recebido) {
-        const descricaoEsperada = `Receita recebida: ${receita.descricao}`;
-        const temTransacao = transacoesReceitas.some(t => t.descricao === descricaoEsperada);
-        
-        if (!temTransacao) {
+        if (!receitaFoiRecebida(receita, transacoes)) {
           reverterRecebimentoReceita(receita.id);
         }
       }
@@ -799,17 +788,11 @@ export default function CaixasManager() {
     return periodoNormalizado === selectedMonthNormalizado;
   });
   
-  // Mapear descrições de receitas já recebidas no mês selecionado (derivado das transações)
-  const descricoesRecebidasNoMes = new Set(
-    (transacoes as any[] || [])
-      .filter(t => {
-        const d = new Date(t.data + 'T00:00:00');
-        return d.getFullYear() === anoSelecionado && d.getMonth() === (mesSelecionado - 1);
-      })
-      .map(t => t.descricao)
-      .filter((desc: string) => typeof desc === 'string' && desc.startsWith('Receita recebida: '))
-      .map((desc: string) => desc.replace('Receita recebida: ', ''))
-  );
+  // Transações do mês selecionado: é delas que sai o "recebido no mês" de cada receita
+  const transacoesDoMesSelecionado = (transacoes || []).filter(t => {
+    const d = new Date(t.data + 'T00:00:00');
+    return d.getFullYear() === anoSelecionado && d.getMonth() === (mesSelecionado - 1);
+  });
   
   // Mapear receitas com data de vencimento (já está no período correto)
   const receitasComDataAjustada = receitasDoMes.map(receita => {
@@ -818,7 +801,7 @@ export default function CaixasManager() {
         ...receita,
         dataVencimentoAjustada: receita.dataVencimento || '',
         // Recebido no mês é derivado das transações do mês
-        recebidoNoMes: descricoesRecebidasNoMes.has(receita.descricao)
+        recebidoNoMes: receitaFoiRecebida(receita, transacoesDoMesSelecionado)
       } as any;
     } catch (e) {
       console.error('Erro ao mapear receita:', receita.id, e);
@@ -1556,7 +1539,7 @@ export default function CaixasManager() {
           {cofrinhos.map((cofrinho) => {
             const cdiCalc = computeCdiRendimento(cofrinho);
             const mostrarIOF = cofrinho.tipo === 'cdi' && (() => {
-              const base = cofrinho.dataAplicacao || new Date().toISOString().slice(0,10);
+              const base = cofrinho.dataAplicacao || hojeEmBrasilia();
               const days = Math.max(0, Math.floor((new Date().getTime() - new Date(base + 'T00:00:00').getTime())/86400000));
               return days < 30;
             })();
