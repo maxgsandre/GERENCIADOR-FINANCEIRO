@@ -17,7 +17,7 @@ import CategoriasManager from './CategoriasManager';
 import { useAuth } from '../contexts/AuthContext';
 import { caixasParaLancar, primeiroCaixaAtivoId } from '../utils/caixasArquivados';
 import { hojeEmBrasilia, horaEmBrasilia } from '../utils/datas';
-import { semPagamento, transacaoDoPagamento } from '../utils/pagamentosFixos';
+import { semPagamento, totaisDosGastosFixos, transacaoDoPagamento } from '../utils/pagamentosFixos';
 
 /** Mesmo id pode existir em vários meses (replicação). Usar id + período em atualizações otimistas. */
 function periodoGasto(g: GastoFixo, fallbackMes: string) {
@@ -753,6 +753,19 @@ export default function GastosFixosManager() {
     } else {
       // Para gastos manuais normais
       let gastoAtualizado: GastoFixo;
+
+      // Pagar a mais é possível (a conta veio maior), mas pode ser erro de digitação.
+      const jaPago = gastoSelecionado.valorPago || 0;
+      const excedente = jaPago + valorPago - gastoSelecionado.valor;
+      if (excedente > 0.005) {
+        const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+        const ok = await confirm(
+          `${gastoSelecionado.descricao} está previsto em ${brl(gastoSelecionado.valor)}` +
+            (jaPago > 0 ? ` e já tem ${brl(jaPago)} pagos` : '') +
+            `. Este pagamento passa ${brl(excedente)} do previsto. Registrar mesmo assim?`
+        );
+        if (!ok) return;
+      }
       
       // Id da saída já aqui, para o pagamento guardar o vínculo com ela.
       const caixaDoPagamento = caixas?.find(c => c.id === caixaPagamento);
@@ -1124,13 +1137,11 @@ export default function GastosFixosManager() {
   };
 
   // Calcular totais (gastos fixos são sempre visíveis)
-  const totalPagos = gastosComDataAjustada
-    .reduce((sum, g) => sum + (g.pago ? Math.max(g.valor, g.valorPago || 0) : (g.valorPago || 0)), 0);
-
-  const totalPendentes = gastosComDataAjustada
-    .reduce((sum, g) => sum + Math.max(0, g.valor - (g.valorPago || 0)), 0);
-
-  const totalGastosFixos = totalPagos + totalPendentes;
+  const {
+    total: totalGastosFixos,
+    pago: totalPagos,
+    aPagar: totalPendentes,
+  } = totaisDosGastosFixos(gastosComDataAjustada);
 
   // Verificar vencimentos próximos (próximos 7 dias) que ainda não foram pagos
   const hoje = new Date();
@@ -1672,7 +1683,7 @@ export default function GastosFixosManager() {
               R$ {totalPagos.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
             </div>
             <p className="text-xs text-muted-foreground mt-1">
-              {gastosFixos.filter(g => g.pago).length} gasto(s) pago(s)
+              {gastosComDataAjustada.filter(g => g.pago).length} gasto(s) pago(s)
             </p>
           </CardContent>
         </Card>
@@ -1686,7 +1697,7 @@ export default function GastosFixosManager() {
               R$ {totalPendentes.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
             </div>
             <p className="text-xs text-muted-foreground mt-1">
-              {gastosComDataAjustada.filter(g => (g.valor - (g.valorPago || 0)) > 0).length} gasto(s) pendente(s)
+              {gastosComDataAjustada.filter(g => !g.pago && (g.valor - (g.valorPago || 0)) > 0).length} gasto(s) pendente(s)
             </p>
           </CardContent>
         </Card>
