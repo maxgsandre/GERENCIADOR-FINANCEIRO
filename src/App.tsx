@@ -83,6 +83,19 @@ export interface Pagamento {
   data: string;
   hora?: string;
   descricao?: string;
+  /** Saída que pagou (desde dez/2026). Excluir um apaga o outro. */
+  transacaoId?: string;
+}
+
+/** Aporte (valor positivo) ou retirada (negativo) de um cofrinho. */
+export interface AporteCofrinho {
+  data: string;
+  hora?: string;
+  valor: number;
+  /** Transação no caixa, quando o movimento passou por um caixa. */
+  transacaoId?: string;
+  /** Documento em cofrinhos/{id}/movimentos. */
+  movimentoId?: string;
 }
 
 export interface Divida {
@@ -119,7 +132,9 @@ export interface Cofrinho {
   tipo?: 'cdi' | 'manual';
   dataAplicacao?: string; // YYYY-MM-DD
   valorAplicado?: number; // aporte inicial
-  aportes?: { data: string; hora?: string; valor: number }[]; // aportes adicionais
+  aportes?: AporteCofrinho[]; // aportes adicionais
+  /** Saída do caixa que fez a aplicação inicial, quando houve. */
+  transacaoAplicacaoId?: string;
   percentualCDI?: number; // somente quando tipo = 'cdi'
   rendimentoMensal?: number; // legado; manter para compatibilidade visual
   dataCriacao: string;
