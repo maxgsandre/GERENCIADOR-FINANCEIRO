@@ -1,5 +1,5 @@
 import { Caixa, Cofrinho, Transacao } from '../App';
-import { parseYYYYMM as parseYM, proximoYM as nextYM, ymToIndex } from './datas';
+import { parseYYYYMM as parseYM, proximoYM as nextYM, ymToIndex, hojeEmBrasilia } from './datas';
 
 /**
  * Soma das movimentações de um caixa dentro de um mês (entradas - saídas).
@@ -102,7 +102,7 @@ export const computeCdiSaldoLiquido = (c: Cofrinho): number => {
   const percentOfCDI = c.percentualCDI || 0;
   const baseDaily = dailyRateFromAnnual(CDI_ANUAL_PERCENT);
   const daily = baseDaily * (percentOfCDI / 100);
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = hojeEmBrasilia();
   const aportes = [
     ...(c.valorAplicado && c.dataAplicacao ? [{ data: c.dataAplicacao, valor: c.valorAplicado }] : []),
     ...(c.aportes || []),
