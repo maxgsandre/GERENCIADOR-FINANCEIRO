@@ -11,11 +11,36 @@ import { Badge } from './ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table';
 import { Trash2, Plus, ArrowUp, ArrowDown, Filter, Tag, Edit, ArrowLeftRight, Search } from 'lucide-react';
 import { Switch } from './ui/switch';
-import { Transacao, useFinanceiro } from '../App';
+import { Cofrinho, Transacao, useFinanceiro } from '../App';
 import CategoriasManager from './CategoriasManager';
 import { caixasDoMes, caixasParaLancar } from '../utils/caixasArquivados';
 import { hojeEmBrasilia, horaEmBrasilia } from '../utils/datas';
 import { ehGastoEsporadico } from '../utils/esporadicos';
+import { PREFIXO_RECEITA_RECEBIDA, ehRecebimentoDa } from '../utils/receitas';
+import { comPagamentoAtualizado, pagamentoDaTransacao, semPagamento } from '../utils/pagamentosFixos';
+
+/**
+ * Aporte e retirada de investimento: desfazer pelo cofrinho, que acerta os dois
+ * lados. Reconhece pelo vínculo gravado no cofrinho (sobrevive a renomear) ou,
+ * nos antigos, pelo nome. Investimento já excluído não trava mais nada.
+ */
+const ehMovimentoDeInvestimento = (t: Transacao, cofrinhos: Cofrinho[]) =>
+  cofrinhos.some(
+    (c) =>
+      c.transacaoAplicacaoId === t.id ||
+      (c.aportes || []).some((a) => a.transacaoId === t.id) ||
+      (/^(Aporte|Retirada) investimento: /.test(t.descricao || '') && (t.descricao || '').endsWith(`: ${c.nome}`))
+  );
+
+/** Lançamento ligado a outra coisa (receita, fatura, investimento): valor e tipo não mudam por aqui. */
+const vinculoQueTravaValor = (t: Transacao, cofrinhos: Cofrinho[]): string | null => {
+  if (t.receitaId || (t.tipo === 'entrada' && (t.descricao || '').startsWith(PREFIXO_RECEITA_RECEBIDA))) {
+    return 'uma receita prevista';
+  }
+  if (t.referenceCardId) return 'uma fatura de cartão';
+  if (ehMovimentoDeInvestimento(t, cofrinhos)) return 'um investimento';
+  return null;
+};
 
 
 type FiltroTipo = 'todos' | 'entrada' | 'saida' | 'esporadico';
@@ -23,7 +48,7 @@ export default function TransacoesManager() {
   const confirm = useConfirm();
   const context = useFinanceiro();
 
-  const { caixas, transacoes, categorias, saveTransacao, deleteTransacao, saveCategoria, selectedCaixaId, setSelectedCaixaId, dividas, setDividas, saveDivida, deleteDivida, comprasCartao, setComprasCartao, saveCompraCartao } = context;
+  const { caixas, transacoes, categorias, saveTransacao, deleteTransacao, saveCategoria, selectedCaixaId, setSelectedCaixaId, dividas, setDividas, saveDivida, deleteDivida, comprasCartao, setComprasCartao, saveCompraCartao, gastosFixos, saveGastoFixo, receitasPrevistas, cofrinhos } = context;
   
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -512,6 +537,10 @@ export default function TransacoesManager() {
   };
 
   const handleDelete = async (transacao: Transacao) => {
+    if (ehMovimentoDeInvestimento(transacao, cofrinhos || [])) {
+      toast.info('Este lançamento é de um investimento. Desfaça em Caixas › Cofrinhos: aporte ou retirada pelo histórico do Editar, a aplicação inicial excluindo o investimento.');
+      return;
+    }
     const mensagemConfirmacao = isTransferencia(transacao)
       ? 'Tem certeza que deseja excluir esta transferência? A saída e a entrada vinculadas serão removidas.'
       : 'Tem certeza que deseja excluir esta transação?';
@@ -530,6 +559,12 @@ export default function TransacoesManager() {
       
       if (!isTransferencia(transacao) && isPagamentoDivida) {
         await reverterDividaInstantaneamente(transacao);
+      }
+
+      // Pagamento de gasto fixo: o gasto volta a ficar em aberto.
+      const pagamentoFixo = pagamentoDaTransacao(gastosFixos || [], transacao);
+      if (pagamentoFixo) {
+        await saveGastoFixo(semPagamento(pagamentoFixo.gasto, pagamentoFixo.pagamento.id));
       }
       
       // Se a transação criou uma dívida automaticamente, apagar a dívida também
@@ -577,7 +612,11 @@ export default function TransacoesManager() {
     if (!formData.caixaId || !formData.valor || !formData.descricao) return;
     setIsSubmitting(true);
 
+    // Parte do que já existia: receitaId, referenceCardId e outros vínculos não
+    // estão no formulário e se perdiam ao salvar.
+    const { periodo: periodoAntigo, ...semPeriodo } = editingTransacao as Transacao & { periodo?: string };
     const transacaoAtualizada: Transacao = {
+      ...semPeriodo,
       id: editingTransacao.id,
       caixaId: formData.caixaId,
       tipo: formData.tipo,
@@ -622,7 +661,46 @@ export default function TransacoesManager() {
       }
     }
 
+    // Recebimento antigo (só pelo nome): grava o vínculo pelo id agora, para
+    // uma mudança de descrição não desligar a receita.
+    if (!transacaoAtualizada.receitaId && editingTransacao.tipo === 'entrada') {
+      const receita = (receitasPrevistas || []).find(
+        (r) => ehRecebimentoDa(r, editingTransacao) && (!r.periodo || r.periodo === editingTransacao.data.slice(0, 7))
+      );
+      if (receita) transacaoAtualizada.receitaId = receita.id;
+    }
+
+    const vinculo = vinculoQueTravaValor(editingTransacao, cofrinhos || []);
+    // Investimento também não muda de nome: é por ele que os antigos são reconhecidos.
+    const mudouNomeDeInvestimento =
+      vinculo === 'um investimento' && transacaoAtualizada.descricao !== editingTransacao.descricao;
+    if (
+      vinculo &&
+      (Math.abs(transacaoAtualizada.valor - editingTransacao.valor) >= 0.005 ||
+        transacaoAtualizada.tipo !== editingTransacao.tipo ||
+        mudouNomeDeInvestimento)
+    ) {
+      toast.error(
+        `Este lançamento é de ${vinculo}: ${vinculo === 'um investimento' ? 'o valor, o tipo e a descrição' : 'o valor e o tipo'} não podem ser mudados aqui. Desfaça pela tela de origem e lance de novo.`
+      );
+      setIsSubmitting(false);
+      return;
+    }
+
+    // Mudou de mês: o documento mora na pasta do mês, então o antigo precisa
+    // sair, senão a transação passa a existir nos dois meses.
+    const mesAntigo = periodoAntigo || editingTransacao.data.slice(0, 7);
+    if (mesAntigo !== transacaoAtualizada.data.slice(0, 7)) {
+      await deleteTransacao(editingTransacao.id);
+    }
     await saveTransacao(transacaoAtualizada);
+
+    // Pagamento de gasto fixo: o pagamento acompanha valor, data e hora.
+    const pagamentoFixo = pagamentoDaTransacao(gastosFixos || [], editingTransacao);
+    if (pagamentoFixo) {
+      await saveGastoFixo(comPagamentoAtualizado(pagamentoFixo.gasto, pagamentoFixo.pagamento.id, transacaoAtualizada));
+    }
+
     resetForm();
     setIsSubmitting(false);
   };
@@ -1236,6 +1314,7 @@ export default function TransacoesManager() {
                         variant="ghost"
                         size="sm"
                         onClick={() => openEdit(transacao)}
+                        aria-label={`Editar ${transacao.descricao}`}
                         className="text-blue-600 hover:text-blue-700 p-1"
                       >
                         <Edit className="h-4 w-4" />
@@ -1244,6 +1323,7 @@ export default function TransacoesManager() {
                       variant="ghost"
                       size="sm"
                       onClick={() => handleDelete(transacao)}
+                      aria-label={`Excluir ${transacao.descricao}`}
                       className="text-red-600 hover:text-red-700 p-1"
                     >
                       <Trash2 className="h-4 w-4" />
@@ -1318,6 +1398,7 @@ export default function TransacoesManager() {
                             variant="ghost"
                             size="sm"
                             onClick={() => openEdit(transacao)}
+                            aria-label={`Editar ${transacao.descricao}`}
                             className="text-blue-600 hover:text-blue-700"
                           >
                             <Edit className="h-4 w-4" />
@@ -1326,6 +1407,7 @@ export default function TransacoesManager() {
                           variant="ghost"
                           size="sm"
                           onClick={() => handleDelete(transacao)}
+                          aria-label={`Excluir ${transacao.descricao}`}
                           className="text-red-600 hover:text-red-700"
                         >
                           <Trash2 className="h-4 w-4" />
