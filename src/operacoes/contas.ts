@@ -81,7 +81,8 @@ export const planejarPagamentoFixo = (
   const caixa = caixaAtivo(ctx, caixaId);
   const saldoDepois = exigirSaldo(ctx, caixa, data, valor);
 
-  const pagamento: Pagamento = { id: gerarId(), valor, data, hora, descricao: 'Pagamento manual' };
+  const transacaoId = gerarId();
+  const pagamento: Pagamento = { id: gerarId(), valor, data, hora, descricao: 'Pagamento manual', transacaoId };
   const valorPago = jaPago + valor;
   return {
     gasto: {
@@ -91,7 +92,7 @@ export const planejarPagamentoFixo = (
       pago: valorPago >= gasto.valor - CENTAVO,
     },
     transacao: {
-      id: gerarId(),
+      id: transacaoId,
       caixaId,
       tipo: 'saida',
       valor,
