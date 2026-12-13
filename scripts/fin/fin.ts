@@ -97,6 +97,7 @@ const executar = async (sessao: Sessao, comando: string, o: Opcoes) => {
   const investimento = await import('../../src/operacoes/investimento');
   const { ehRecebimentoDa } = await import('../../src/utils/receitas');
   const { PREFIXOS_DE_PAGAMENTO_PREVISTO } = await import('../../src/utils/esporadicos');
+  const pagamentosFixos = await import('../../src/utils/pagamentosFixos');
 
   const { uid } = sessao;
   const mes = texto(o, 'mes') ?? hojeEmBrasilia().slice(0, 7);
@@ -447,9 +448,20 @@ const executar = async (sessao: Sessao, comando: string, o: Opcoes) => {
       const periodo = texto(o, 'mes') ?? mes;
       const t = (await leituras.lerTransacoes(uid, [periodo])).find((x) => x.id === id);
       if (!t) throw new ErroDeUso(`Transação ${id} não encontrada em ${periodo}.`);
-      if (t.transferenciaId || t.referenceCardId || t.receitaId || t.descricao?.startsWith('Receita recebida:') ||
-          PREFIXOS_DE_PAGAMENTO_PREVISTO.some((p) => t.descricao?.startsWith(p))) {
-        throw new ErroDeUso('Essa transação é pagamento, recebimento ou transferência: desfaça pela tela, que ajusta a conta ligada a ela.');
+      // Pagamento de gasto fixo: desfeito junto, como na tela.
+      const pagamentoFixo = pagamentosFixos.pagamentoDaTransacao(await leituras.lerGastosFixos(uid, [periodo]), t);
+      const ehOutroVinculo =
+        !pagamentoFixo &&
+        (t.transferenciaId || t.referenceCardId || t.receitaId || t.descricao?.startsWith('Receita recebida:') ||
+          (await leituras.lerCofrinhos(uid)).some(
+            (c) =>
+              c.transacaoAplicacaoId === t.id ||
+              (c.aportes || []).some((a) => a.transacaoId === t.id) ||
+              (/^(Aporte|Retirada) investimento: /.test(t.descricao || '') && (t.descricao || '').endsWith(`: ${c.nome}`))
+          ) ||
+          PREFIXOS_DE_PAGAMENTO_PREVISTO.some((p) => t.descricao?.startsWith(p)));
+      if (ehOutroVinculo) {
+        throw new ErroDeUso('Essa transação é pagamento, recebimento, investimento ou transferência: desfaça pela tela, que ajusta a conta ligada a ela.');
       }
       // Gêmea antiga (dívida esporádica criada junto com a transação).
       const gemeas = (await leituras.lerDividas(uid, [periodo])).filter(
@@ -459,9 +471,20 @@ const executar = async (sessao: Sessao, comando: string, o: Opcoes) => {
       if (confirmar) {
         await servico.deleteTransacao(uid, t.id, periodo);
         if (gemeas.length === 1) await servico.deleteDivida(uid, gemeas[0].id, periodo);
+        if (pagamentoFixo) {
+          await servico.saveGastoFixo(uid, pagamentosFixos.semPagamento(pagamentoFixo.gasto, pagamentoFixo.pagamento.id));
+        }
       }
       // A cópia completa vai na saída, para poder restaurar.
-      return imprimir({ excluido: confirmar, ambiente: sessao.ambiente, copia: { transacao: t, dividaGemea: gemeas.length === 1 ? gemeas[0] : null } });
+      return imprimir({
+        excluido: confirmar,
+        ambiente: sessao.ambiente,
+        copia: {
+          transacao: t,
+          dividaGemea: gemeas.length === 1 ? gemeas[0] : null,
+          gastoFixoAntes: pagamentoFixo ? pagamentoFixo.gasto : null,
+        },
+      });
     }
 
     default:
