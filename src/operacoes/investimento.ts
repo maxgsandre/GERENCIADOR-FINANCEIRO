@@ -11,7 +11,7 @@
  *
  * O plano é calculado por uma função pura e gravado depois, como em `lancamento.ts`.
  */
-import type { Caixa, Cofrinho, Transacao } from '../App';
+import type { AporteCofrinho, Caixa, Cofrinho, Transacao } from '../App';
 import type { CofrinhoMovimento } from '../services/firebaseService';
 import { caixaSaldoNoMes } from '../utils/cofrinhoCalculations';
 import { periodoDe } from '../utils/datas';
@@ -80,21 +80,101 @@ export const planejarMovimentoInvestimento = (
     };
   }
 
+  const movimento: CofrinhoMovimento = {
+    id: gerarId(),
+    tipo: aporte ? 'aporte' : 'retirada',
+    valor,
+    data,
+    hora,
+    periodo: periodoDe(data),
+  };
+  // Sem chaves undefined: o Firestore recusa undefined dentro de arrays.
+  const entrada: AporteCofrinho = {
+    data,
+    hora,
+    valor,
+    movimentoId: movimento.id,
+    ...(transacao ? { transacaoId: transacao.id } : {}),
+  };
+
   return {
     cofrinho: {
       ...cofrinho,
       saldo: (cofrinho.saldo || 0) + valor,
-      aportes: [...(cofrinho.aportes || []), { data, hora, valor }],
+      aportes: [...(cofrinho.aportes || []), entrada],
     },
-    movimento: {
-      id: gerarId(),
-      tipo: aporte ? 'aporte' : 'retirada',
-      valor,
-      data,
-      hora,
-      periodo: periodoDe(data),
-    },
+    movimento,
     transacao,
+  };
+};
+
+export interface PlanoDesfazerAporte {
+  cofrinho: Cofrinho;
+  /** Transação do caixa a apagar junto, quando o movimento passou por um caixa. */
+  transacao?: Transacao;
+  movimentoId?: string;
+}
+
+/**
+ * Desfaz um aporte ou retirada do histórico: o cofrinho volta ao que era e a
+ * transação do caixa ligada a ele é apagada junto, para o dinheiro não ficar
+ * nos dois lugares (ou em nenhum).
+ */
+export const planejarDesfazerAporte = (
+  cofrinho: Cofrinho,
+  indice: number,
+  transacoes: Transacao[],
+  caixas: Caixa[] = []
+): PlanoDesfazerAporte => {
+  const aportes = cofrinho.aportes || [];
+  const alvo = aportes[indice];
+  if (!alvo) throw new ErroDeInvestimento('Movimento não encontrado.');
+  const novoSaldo = (cofrinho.saldo || 0) - alvo.valor;
+  if (novoSaldo < -0.005) {
+    throw new ErroDeInvestimento(`Desfazer este aporte deixaria ${cofrinho.nome} negativo.`);
+  }
+  const transacao = alvo.transacaoId ? transacoes.find((t) => t.id === alvo.transacaoId) : undefined;
+  // Desfazer retirada tira o dinheiro do caixa de novo: ele precisa ter.
+  if (transacao?.tipo === 'entrada') {
+    const caixa = caixas.find((c) => c.id === transacao.caixaId);
+    if (caixa) {
+      const saldo = caixaSaldoNoMes(caixa, periodoDe(transacao.data), transacoes);
+      if (saldo - transacao.valor < -0.005) {
+        throw new ErroDeInvestimento(`Desfazer esta retirada deixaria ${caixa.nome} negativo (${brl(saldo)} no mês).`);
+      }
+    }
+  }
+  return {
+    cofrinho: { ...cofrinho, saldo: novoSaldo, aportes: aportes.filter((_, i) => i !== indice) },
+    transacao,
+    movimentoId: alvo.movimentoId,
+  };
+};
+
+/**
+ * Resgate de tudo ao excluir um investimento: o valor volta para o caixa como
+ * entrada fora do Dashboard (é dinheiro que só mudou de lugar).
+ */
+export const planejarResgateTotal = (
+  pedido: { cofrinho: Cofrinho; valor: number; caixaId: string; data: string; hora: string },
+  caixas: Caixa[],
+  gerarId: () => string
+): Transacao => {
+  const { cofrinho, valor, caixaId, data, hora } = pedido;
+  if (!Number.isFinite(valor) || valor <= 0) throw new ErroDeInvestimento('Não há saldo para resgatar.');
+  const caixa = caixas.find((c) => c.id === caixaId);
+  if (!caixa) throw new ErroDeInvestimento('Caixa não encontrado.');
+  if (caixa.arquivado) throw new ErroDeInvestimento(`O caixa ${caixa.nome} está arquivado.`);
+  return {
+    id: gerarId(),
+    caixaId,
+    tipo: 'entrada',
+    valor: Math.round(valor * 100) / 100,
+    descricao: `Resgate investimento: ${cofrinho.nome}`,
+    categoria: CATEGORIA_INVESTIMENTO,
+    data,
+    hora,
+    ignorarDashboard: true,
   };
 };
 
