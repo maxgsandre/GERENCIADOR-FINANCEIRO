@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table';
 import { Plus, CreditCard } from 'lucide-react';
 import { CartaoCredito, CompraCartao, useFinanceiro } from '../App';
+import { hojeEmBrasilia } from '../utils/datas';
 
 export default function CreditCardsManager() {
   const context = useFinanceiro();
@@ -43,7 +44,7 @@ export default function CreditCardsManager() {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
   });
-  const [dataCompra, setDataCompra] = useState(() => new Date().toISOString().slice(0,10));
+  const [dataCompra, setDataCompra] = useState(() => hojeEmBrasilia());
 
   const selectedCard = useMemo(() => cartoes.find((c: CartaoCredito) => c.id === selectedCardId) || null, [selectedCardId, cartoes]);
 
