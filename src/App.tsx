@@ -18,6 +18,8 @@ import LoadingSpinner from './components/LoadingSpinner';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { Toaster } from './components/ui/sonner';
 import { ConfirmProvider } from './contexts/ConfirmContext';
+import { CDI_ANUAL_PADRAO } from './utils/cofrinhoCalculations';
+import { hojeEmBrasilia } from './utils/datas';
 import * as firebaseService from './services/firebaseService';
 
 // Types para os dados financeiros
@@ -167,6 +169,14 @@ export interface CompraCartao {
   startDay?: number;
 }
 
+/** Configurações do usuário, em users/{uid}/configuracoes/geral. */
+export interface Configuracoes {
+  /** CDI anual (% a.a.) usado no rendimento dos cofrinhos CDI. */
+  cdiAnual?: number;
+  /** Quando o CDI foi informado (YYYY-MM-DD). */
+  cdiAtualizadoEm?: string;
+}
+
 // Context para dados globais
 export interface FinanceiroContextType {
   caixas: Caixa[];
@@ -187,6 +197,11 @@ export interface FinanceiroContextType {
   setCategorias: React.Dispatch<React.SetStateAction<Categoria[]>>;
   receitasPrevistas: ReceitaPrevista[];
   setReceitasPrevistas: React.Dispatch<React.SetStateAction<ReceitaPrevista[]>>;
+  /** CDI anual em uso: o informado pelo usuário ou CDI_ANUAL_PADRAO. */
+  cdiAnual: number;
+  /** Data em que o usuário informou o CDI; ausente = ainda no valor padrão. */
+  cdiAtualizadoEm?: string;
+  saveCdiAnual: (valor: number) => Promise<void>;
   /** Mês exibido, compartilhado por todas as telas (YYYY-MM). */
   selectedMonth: string;
   setSelectedMonth: React.Dispatch<React.SetStateAction<string>>;
@@ -264,6 +279,7 @@ function AppContent() {
   const [cartoes, setCartoes] = useState<CartaoCredito[]>([]);
   const [comprasCartao, setComprasCartao] = useState<CompraCartao[]>([]);
   const [cofrinhos, setCofrinhos] = useState<Cofrinho[]>([]);
+  const [configuracoes, setConfiguracoes] = useState<Configuracoes>({});
   const [categorias, setCategorias] = useState<Categoria[]>([]);
   const [receitasPrevistas, setReceitasPrevistas] = useState<ReceitaPrevista[]>([]);
   // Mês exibido por Dashboard, Caixas, Dívidas e Gastos Fixos. Fica aqui para
@@ -287,6 +303,7 @@ function AppContent() {
     const unsubscribeGastosFixos = firebaseService.subscribeToGastosFixos(currentUser.uid, setGastosFixos);
     const unsubscribeDividas = firebaseService.subscribeToDividas(currentUser.uid, setDividas);
     const unsubscribeCofrinhos = firebaseService.subscribeToCofrinhos(currentUser.uid, setCofrinhos);
+    const unsubscribeConfiguracoes = firebaseService.subscribeToConfiguracoes(currentUser.uid, setConfiguracoes);
     const unsubscribeCategorias = firebaseService.subscribeToCategorias(currentUser.uid, setCategorias);
     const unsubscribeReceitasPrevistas = firebaseService.subscribeToReceitasPrevistas(currentUser.uid, setReceitasPrevistas);
     const unsubscribeCards = (firebaseService as any).subscribeToCreditCards ? (firebaseService as any).subscribeToCreditCards(currentUser.uid, setCartoes) : () => {};
@@ -299,6 +316,7 @@ function AppContent() {
       unsubscribeGastosFixos();
       unsubscribeDividas();
       unsubscribeCofrinhos();
+      unsubscribeConfiguracoes();
       unsubscribeCategorias();
       unsubscribeReceitasPrevistas();
       unsubscribeCards();
@@ -425,6 +443,11 @@ function AppContent() {
     }
   };
 
+  const saveCdiAnual = async (valor: number) => {
+    if (!currentUser) return;
+    await firebaseService.saveConfiguracoes(currentUser.uid, { cdiAnual: valor, cdiAtualizadoEm: hojeEmBrasilia() });
+  };
+
   const saveCofrinho = async (cofrinho: Cofrinho) => {
     if (currentUser) {
       await firebaseService.saveCofrinho(currentUser.uid, cofrinho);
@@ -531,6 +554,9 @@ function AppContent() {
     setCategorias,
     receitasPrevistas,
     setReceitasPrevistas,
+    cdiAnual: configuracoes.cdiAnual ?? CDI_ANUAL_PADRAO,
+    cdiAtualizadoEm: configuracoes.cdiAnual != null ? configuracoes.cdiAtualizadoEm : undefined,
+    saveCdiAnual,
     selectedMonth,
     setSelectedMonth,
     selectedCaixaId,
