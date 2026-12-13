@@ -4,7 +4,8 @@ import { Input } from './ui/input';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, PieChart, Pie, Cell, ResponsiveContainer, LabelList } from 'recharts';
 import { useFinanceiro } from '../App';
 import { TrendingUp, TrendingDown, Wallet, CreditCard, PiggyBank, Percent, ArrowUpCircle, Target, LayoutDashboard } from 'lucide-react';
-import { getMonthlyDue, mapPurchasesAsDividas, getDividasDoMes } from '../utils/monthlyCalculations';
+import { getMonthlyDue, getDividasDoMes, totalCartaoNoMes } from '../utils/monthlyCalculations';
+import { totaisDosGastosFixos, valorDoGastoFixoNoMes } from '../utils/pagamentosFixos';
 import { corPorSinal } from '../utils/formato';
 import { periodoDe } from '../utils/datas';
 import { gastosEsporadicosDoMes } from '../utils/esporadicos';
@@ -27,7 +28,6 @@ export default function Dashboard() {
     gastosFixos,
     dividas,
     cofrinhos,
-    cartoes,
     comprasCartao,
     receitasPrevistas,
     cdiAnual,
@@ -142,27 +142,21 @@ export default function Dashboard() {
   });
 
   // Calcular total de gastos fixos do mês selecionado
-  const totalGastosFixosMes = gastosFixosDoMes.reduce((sum, gasto) => sum + gasto.valor, 0);
+  // Conta que veio maior que o previsto conta pelo que foi pago, como na aba Gastos Fixos.
+  const totalGastosFixosMes = totaisDosGastosFixos(gastosFixosDoMes).total;
 
   // Filtrar dívidas do mês selecionado (mesma lógica do DividasManager)
   const dividasFiltradas = getDividasDoMes(dividas, selectedMonth);
 
-  const comprasCartaoDoMes = mapPurchasesAsDividas(comprasCartao, cartoes, selectedMonth);
-
   const dividasParceladasDoMes = dividasFiltradas.filter((divida) => divida.tipo === 'parcelada');
-  const comprasCartaoParceladasDoMes = comprasCartaoDoMes.filter(
-    (compra) => compra.tipo === 'parcelada' && getMonthlyDue(compra, selectedMonth) > 0
-  );
   // Esporádicos: saídas não previstas do mês + dívidas "total" cadastradas à mão.
   const esporadicosDoMes = gastosEsporadicosDoMes(transacoesMesSelecionado, dividasFiltradas, selectedMonth);
 
+  // Cartão: à vista e já quitadas também contam (antes só parceladas em aberto).
+  const totalParcelasCartaoMes = totalCartaoNoMes(comprasCartao, selectedMonth);
   const totalDividasParceladasMes =
     dividasParceladasDoMes.reduce((sum, divida) => sum + getMonthlyDue(divida, selectedMonth), 0) +
-    comprasCartaoParceladasDoMes.reduce((sum, compra) => sum + getMonthlyDue(compra, selectedMonth), 0);
-  const totalParcelasCartaoMes = comprasCartaoParceladasDoMes.reduce(
-    (sum, compra) => sum + getMonthlyDue(compra, selectedMonth),
-    0
-  );
+    totalParcelasCartaoMes;
   const totalDividasEsporadicasMes = esporadicosDoMes.total;
   const totalGastoPrevisto = totalGastosFixosMes + totalDividasParceladasMes;
   const totalGastosMes = totalGastosFixosMes + totalDividasParceladasMes + totalDividasEsporadicasMes;
@@ -186,7 +180,7 @@ export default function Dashboard() {
     gastosPorCategoria[categoria] = (gastosPorCategoria[categoria] || 0) + valor;
   };
 
-  gastosFixosDoMes.forEach(g => somarCategoria(g.categoria || 'Sem categoria', g.valor));
+  gastosFixosDoMes.forEach(g => somarCategoria(g.categoria || 'Sem categoria', valorDoGastoFixoNoMes(g)));
   Object.entries(esporadicosDoMes.porCategoria).forEach(([categoria, valor]) => somarCategoria(categoria, valor));
   dividasParceladasDoMes.forEach(d =>
     somarCategoria(d.categoria || 'Parcelados', getMonthlyDue(d, selectedMonth))
@@ -370,7 +364,7 @@ export default function Dashboard() {
             <div className="space-y-2" style={{ minWidth: '180px', flex: '1 1 auto' }}>
               <div className="flex items-center gap-2">
                 <CreditCard className="h-4 w-4 text-red-600 flex-shrink-0" />
-                <p className="text-sm text-muted-foreground whitespace-nowrap">Parcelas de Cartão do Mês</p>
+                <p className="text-sm text-muted-foreground whitespace-nowrap">Cartão de Crédito do Mês</p>
               </div>
               <p className="text-xl font-semibold text-red-600">
                 R$ {totalParcelasCartaoMes.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
