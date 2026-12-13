@@ -101,7 +101,8 @@ describe('calcularResumoDoMes — mesmos numeros do Dashboard', () => {
 
   it('dividas parceladas e esporadicas', () => {
     expect(setembro.dividasParceladas).toBe(500);
-    expect(setembro.dividasEsporadicas).toBe(80);
+    // A dívida "Mercadinho" + a saída "Mercado", que não estava prevista.
+    expect(setembro.dividasEsporadicas).toBe(80 + 350.5);
   });
 
   it('receitas previstas separando o que ja foi recebido', () => {
@@ -109,14 +110,15 @@ describe('calcularResumoDoMes — mesmos numeros do Dashboard', () => {
   });
 
   it('previsao = receitas - (fixos + parceladas + esporadicas)', () => {
-    expect(setembro.totalGastos).toBe(1299.9 + 500 + 80);
-    expect(setembro.previsao).toBe(5000 - (1299.9 + 500 + 80));
+    expect(setembro.totalGastos).toBe(1299.9 + 500 + 430.5);
+    expect(setembro.previsao).toBe(5000 - (1299.9 + 500 + 430.5));
   });
 
   it('gastos por categoria, do maior para o menor', () => {
     expect(setembro.gastosPorCategoria).toEqual([
       { categoria: 'Moradia', valor: 1200 },
       { categoria: 'Transporte', valor: 500 },
+      { categoria: 'Feira', valor: 350.5 },
       { categoria: 'Utilidades', valor: 99.9 },
       { categoria: 'Lazer/Saídas', valor: 80 },
     ]);
