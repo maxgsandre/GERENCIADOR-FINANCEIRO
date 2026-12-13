@@ -41,6 +41,8 @@ export interface ExportPayload {
   cartoes: CartaoCredito[];
   gastosFixos: GastoFixo[];
   cofrinhos: Cofrinho[];
+  /** CDI anual em uso (o do contexto do app). */
+  cdiAnual: number;
 }
 
 const parseYM = (ym: string) => ym.split('-').map(Number) as [number, number];
@@ -374,7 +376,7 @@ function buildResumo(opts: {
 // ---------------------------------------------------------------------------
 
 export function buildWorkbook(payload: ExportPayload) {
-  const { month, caixas, transacoes, dividas, receitasPrevistas, comprasCartao, cartoes, gastosFixos, cofrinhos } = payload;
+  const { month, caixas, transacoes, dividas, receitasPrevistas, comprasCartao, cartoes, gastosFixos, cofrinhos, cdiAnual } = payload;
   const [ano, mes] = parseYM(month);
   const rotuloMes = nomeDoMes(month);
   const nomeCaixa = (id: string) => caixas.find(c => c.id === id)?.nome || id;
@@ -446,8 +448,8 @@ export function buildWorkbook(payload: ExportPayload) {
   // Caixas arquivados ficam de fora do mês em que foram arquivados em diante.
   const caixasVisiveis = caixasDoMes(caixas, month, transacoes);
   const totalEmCaixas = caixasVisiveis.reduce((s, c) => s + caixaSaldoNoMes(c, month, transacoes), 0);
-  const totalInvestido = cofrinhos.reduce((s, c) => s + cofrinhoSaldo(c), 0);
-  const rendimentoAcumulado = cofrinhos.reduce((s, c) => s + cofrinhoRendimentoAcumulado(c), 0);
+  const totalInvestido = cofrinhos.reduce((s, c) => s + cofrinhoSaldo(c, cdiAnual), 0);
+  const rendimentoAcumulado = cofrinhos.reduce((s, c) => s + cofrinhoRendimentoAcumulado(c, cdiAnual), 0);
 
   // Dívidas em aberto: soma do que falta pagar em cada parcela ainda ativa, de
   // qualquer mês. Nunca usa valorTotal, que é repetido em todas as parcelas da
@@ -703,13 +705,13 @@ export function buildWorkbook(payload: ExportPayload) {
       { label: 'Aplicado', width: 16, type: 'money', total: true, value: c => principalOf(c) },
       {
         label: 'Rendimento', width: 16, type: 'money', total: true,
-        value: c => cofrinhoRendimentoAcumulado(c), color: () => COLORS.positive,
+        value: c => cofrinhoRendimentoAcumulado(c, cdiAnual), color: () => COLORS.positive,
       },
       {
         label: 'Rend. mensal aprox.', width: 19, type: 'money', total: true,
-        value: c => (c.tipo === 'cdi' ? computeCdiRendimentoMensal(c) : (c.rendimentoMensal || 0)),
+        value: c => (c.tipo === 'cdi' ? computeCdiRendimentoMensal(c, cdiAnual) : (c.rendimentoMensal || 0)),
       },
-      { label: 'Saldo atual', width: 17, type: 'money', total: true, value: c => cofrinhoSaldo(c) },
+      { label: 'Saldo atual', width: 17, type: 'money', total: true, value: c => cofrinhoSaldo(c, cdiAnual) },
     ],
     rows: cofrinhos,
     emptyMessage: 'Nenhum cofrinho cadastrado.',
