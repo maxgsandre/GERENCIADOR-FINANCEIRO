@@ -157,3 +157,30 @@ describe('calcularResumoDoMes — caixa arquivado', () => {
     expect(outubro.totalEmCaixas).toBe(6799.5 - 150);
   });
 });
+
+describe('calcularResumoDoMes — cartao', () => {
+  it('compra a vista, mesmo quitada, entra nos gastos do mes', () => {
+    const comCartao: DadosFinanceiros = {
+      ...dados,
+      cartoes: [{ id: 'k', nome: 'Cartão', limite: 3000, diaVencimento: 15 }],
+      comprasCartao: [
+        {
+          id: 'c1',
+          cardId: 'k',
+          descricao: 'Farmácia',
+          valorTotal: 40,
+          parcelas: 1,
+          valorParcela: 40,
+          startMonth: MES,
+          dataCompra: `${MES}-02`,
+          parcelasPagas: 1,
+          valorPago: 40,
+        },
+      ],
+    };
+    const r = calcularResumoDoMes(comCartao, MES);
+    const semCartao = calcularResumoDoMes(dados, MES);
+    expect(r.parcelasCartao).toBe(40);
+    expect(r.totalGastos).toBeCloseTo(semCartao.totalGastos + 40, 2);
+  });
+});
