@@ -11,7 +11,7 @@ import {
   writeBatch
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
-import { periodoDe } from '../utils/datas';
+import { periodoDe, hojeEmBrasilia } from '../utils/datas';
 import { User } from 'firebase/auth';
 import { Caixa, Transacao, GastoFixo, Divida, Cofrinho, Categoria, ReceitaPrevista, CartaoCredito, CompraCartao } from '../App';
 
@@ -65,8 +65,8 @@ const initializeUserData = async (userId: string) => {
         descricao: 'Salário Principal', 
         valor: 0, 
         recebido: false, 
-        dataVencimento: new Date().toISOString().split('T')[0],
-        periodo: new Date().toISOString().slice(0, 7), // YYYY-MM
+        dataVencimento: hojeEmBrasilia(),
+        periodo: hojeEmBrasilia().slice(0, 7), // YYYY-MM
         diaVencimento: 5
       },
     ]
