@@ -24,7 +24,12 @@ import * as firebaseService from './services/firebaseService';
 export interface Caixa {
   id: string;
   nome: string;
-  saldo: number;
+  /**
+   * Legado: saldo que as telas antigas atualizavam à mão. Não é mais lido nem
+   * gravado; o saldo do caixa vem só de `initialByMonth` + transações
+   * (`caixaSaldoNoMes`). Fica opcional porque documentos antigos ainda o têm.
+   */
+  saldo?: number;
   tipo: 'conta_corrente' | 'poupanca' | 'carteira' | 'investimento';
   // Valor inicial por mês (YYYY-MM -> valor inicial). Usado para calcular saldo final do mês.
   initialByMonth?: Record<string, number>;
@@ -51,6 +56,8 @@ export interface Transacao {
   /** Cartão cuja fatura esta transação paga, e a competência da fatura. */
   referenceCardId?: string;
   referencePeriod?: string;
+  /** Receita prevista que esta transação recebeu (desde dez/2026). */
+  receitaId?: string;
 }
 
 export interface GastoFixo {
