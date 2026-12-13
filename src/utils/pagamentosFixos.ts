@@ -82,3 +82,17 @@ export const comPagamentoAtualizado = (gasto: GastoFixo, pagamentoId: string, t:
       p.id === pagamentoId ? { ...p, valor: t.valor, data: t.data, hora: t.hora, transacaoId: t.id } : p
     )
   );
+
+/**
+ * O valor do gasto fixo é previsão; uma conta pode vir maior. No mês vale o
+ * maior entre o previsto e o que foi pago.
+ */
+export const valorDoGastoFixoNoMes = (g: GastoFixo): number => Math.max(g.valor || 0, g.valorPago || 0);
+
+/** Totais do mês, iguais em Gastos Fixos, Dashboard e exportação. */
+export const totaisDosGastosFixos = (gastos: GastoFixo[]): { total: number; pago: number; aPagar: number } => {
+  const pago = gastos.reduce((s, g) => s + (g.pago ? valorDoGastoFixoNoMes(g) : g.valorPago || 0), 0);
+  const aPagar = gastos.reduce((s, g) => s + (g.pago ? 0 : Math.max(0, (g.valor || 0) - (g.valorPago || 0))), 0);
+  const arred = (v: number) => Math.round(v * 100) / 100;
+  return { total: arred(pago + aPagar), pago: arred(pago), aPagar: arred(aPagar) };
+};
