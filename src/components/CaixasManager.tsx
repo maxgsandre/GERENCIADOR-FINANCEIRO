@@ -1419,11 +1419,12 @@ export default function CaixasManager() {
 
       {/* Seção de Cofrinhos */}
       <div className="space-y-6">
-        <div className="flex justify-between items-center">
-          <div>
+        {/* No celular empilha: título e CDI em cima, botão embaixo. */}
+        <div className="flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-start">
+          <div className="min-w-0">
             <h2 className="text-2xl font-bold">Cofrinhos</h2>
             <p className="text-muted-foreground">
-              Seus investimentos com rendimento automático (não somados ao total geral)
+              Seus investimentos com rendimento automático (já somados ao Total Geral)
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <Label htmlFor="cdi-anual" className="text-sm">CDI atual (% a.a.)</Label>
