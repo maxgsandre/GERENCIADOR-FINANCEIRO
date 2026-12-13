@@ -14,12 +14,13 @@ import { Switch } from './ui/switch';
 import { Transacao, useFinanceiro } from '../App';
 import CategoriasManager from './CategoriasManager';
 import { caixasDoMes, caixasParaLancar } from '../utils/caixasArquivados';
+import { hojeEmBrasilia, horaEmBrasilia } from '../utils/datas';
 
 export default function TransacoesManager() {
   const confirm = useConfirm();
   const context = useFinanceiro();
 
-  const { caixas, transacoes, categorias, saveCaixa, saveTransacao, deleteTransacao, saveCategoria, selectedCaixaId, setSelectedCaixaId, dividas, setDividas, saveDivida, deleteDivida, comprasCartao, setComprasCartao, saveCompraCartao } = context;
+  const { caixas, transacoes, categorias, saveTransacao, deleteTransacao, saveCategoria, selectedCaixaId, setSelectedCaixaId, dividas, setDividas, saveDivida, deleteDivida, comprasCartao, setComprasCartao, saveCompraCartao } = context;
   
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -97,17 +98,9 @@ export default function TransacoesManager() {
   const [filtroAte, setFiltroAte] = useState('');
   const [filtroDescricao, setFiltroDescricao] = useState('');
   const getDataAtual = () =>
-    new Date()
-      .toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
-      .split('/')
-      .reverse()
-      .join('-');
+    hojeEmBrasilia();
   const getHoraAtual = () =>
-    new Date().toLocaleTimeString('pt-BR', {
-      timeZone: 'America/Sao_Paulo',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+    horaEmBrasilia();
 
   // Preencher automaticamente o período do mês atual APENAS quando vazio (do 1º ao último dia do mês).
   // Antes ia até "hoje", ocultando lançamentos futuros no mesmo mês (ex.: pagamento no dia do vencimento).
@@ -227,9 +220,6 @@ export default function TransacoesManager() {
         setIsSubmitting(false);
         return;
       }
-      
-      // Atualizar saldo legado (para compatibilidade, mas o correto é usar initialByMonth)
-      await saveCaixa({ ...caixaAtual, saldo: novoSaldo });
     }
 
     await saveTransacao(novaTransacao);
@@ -290,7 +280,6 @@ export default function TransacoesManager() {
     setIsTransferSubmitting(true);
 
     try {
-      const saldoDestino = getSaldoRealParaData(caixaDestino, transferFormData.data);
       const transferenciaId = gerarId();
       const descricaoBase = transferFormData.descricao.trim() || 'Transferência entre caixas';
       const categoriaTransferencia = 'Transferência entre caixas';
@@ -325,8 +314,6 @@ export default function TransacoesManager() {
         transferenciaDirecao: 'destino',
       };
 
-      await saveCaixa({ ...caixaOrigem, saldo: saldoOrigem - valorTransferencia });
-      await saveCaixa({ ...caixaDestino, saldo: saldoDestino + valorTransferencia });
       await saveTransacao(transacaoSaida);
       await saveTransacao(transacaoEntrada);
       resetTransferForm();
@@ -560,19 +547,6 @@ export default function TransacoesManager() {
     const transacoesParaExcluir = getTransacoesRelacionadasTransferencia(transacao);
 
     try {
-      for (const transacaoRelacionada of transacoesParaExcluir) {
-        const caixaAtual = caixas.find((caixa) => caixa.id === transacaoRelacionada.caixaId);
-
-        if (caixaAtual) {
-          const saldoAtualizado =
-            transacaoRelacionada.tipo === 'entrada'
-              ? caixaAtual.saldo - transacaoRelacionada.valor
-              : caixaAtual.saldo + transacaoRelacionada.valor;
-
-          await saveCaixa({ ...caixaAtual, saldo: saldoAtualizado });
-        }
-      }
-
       await Promise.all(
         transacoesParaExcluir.map((transacaoRelacionada) => deleteTransacao(transacaoRelacionada.id))
       );
@@ -639,23 +613,6 @@ export default function TransacoesManager() {
     };
 
     const caixaAntiga = caixas.find(c => c.id === editingTransacao.caixaId);
-    if (caixaAntiga) {
-      // Reverter usando saldo real do mês
-      const dataAntiga = new Date(editingTransacao.data + 'T00:00:00');
-      const anoAntigo = dataAntiga.getFullYear();
-      const mesAntigo = dataAntiga.getMonth() + 1;
-      const ymAntigo = `${anoAntigo}-${String(mesAntigo).padStart(2, '0')}`;
-      
-      const valorInicialAntigo = computeInitialForMonth(caixaAntiga, ymAntigo);
-      const totalMesAntigo = monthlyTotalFor(caixaAntiga.id, anoAntigo, mesAntigo);
-      const saldoRealAntigo = valorInicialAntigo + totalMesAntigo;
-      
-      const saldoRevertido = editingTransacao.tipo === 'entrada' 
-        ? saldoRealAntigo - editingTransacao.valor
-        : saldoRealAntigo + editingTransacao.valor;
-      await saveCaixa({ ...caixaAntiga, saldo: saldoRevertido });
-    }
-
     const caixaNova = caixas.find(c => c.id === transacaoAtualizada.caixaId);
     if (caixaNova) {
       // Calcular saldo real do mês usando initialByMonth + transações
@@ -686,8 +643,6 @@ export default function TransacoesManager() {
         setIsSubmitting(false);
         return;
       }
-      
-      await saveCaixa({ ...caixaNova, saldo: saldoAplicado });
     }
 
     await saveTransacao(transacaoAtualizada);
@@ -749,7 +704,7 @@ export default function TransacoesManager() {
     .reduce((sum, t) => sum + t.valor, 0);
 
   // Saldo exibido: saldo inicial do mês (por caixa ou somado) + (entradas - saídas) do período filtrado
-  const ymForSaldo = (filtroDe || new Date().toISOString().slice(0,10)).slice(0,7); // YYYY-MM
+  const ymForSaldo = (filtroDe || hojeEmBrasilia()).slice(0,7); // YYYY-MM
   const initialSum = selectedCaixaId
     ? (() => {
         const cx = caixas.find(c => c.id === selectedCaixaId);
